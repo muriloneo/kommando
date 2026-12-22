@@ -47,7 +47,7 @@ Open-source firmware + integrations for a 6-tile Zigbee wall panel based on **ES
 
 ### Software
 
-- ESP-IDF v6.0-beta2
+- ESP-IDF v6.0
 - Python 3.10+
 - Node.js 18+
 - Zigbee2MQTT
@@ -68,10 +68,20 @@ idf.py flash monitor
 
 ### Optional: flash prebuilt release binary
 
-If you prefer no local build, flash the prebuilt binary:
+If you prefer no local build, download `kommando.bin` from the
+[releases page](https://github.com/muriloneo/kommando/releases).
 
-- Binary path in repo: `firmware/releases/kommando_webflash.bin`
-- Web flasher: https://web.esphome.io/
+It is the application image only. It goes at offset `0x20000`, on a device that already
+has this project's bootloader and partition table (`idf.py flash` writes all three).
+
+### Optional: run the host tests
+
+Pure C, no hardware and no ESP-IDF needed (Linux or WSL with `gcc` and `make`):
+
+```bash
+make -C firmware/host_test        # command parser, duplicate filter, screen timeout
+make -C firmware/host_test -j8 ui # touch UI on real LVGL, without a display
+```
 
 ### 2) Install Zigbee2MQTT converter
 
@@ -146,27 +156,27 @@ external_converters:
 | LCD | ST7789 | 172x320 over SPI. AliExpress Affiliate link (1.9" LCD + touch module): https://s.click.aliexpress.com/e/_c4EcqUaF |
 | Touch | CST816S | I2C capacitive touch. Same AliExpress Affiliate link as LCD module: https://s.click.aliexpress.com/e/_c4EcqUaF |
 | RGB LED | WS2812 | status/pairing feedback |
-| Button | GPIO9 | pairing/reset actions |
+| Button | GPIO0 | pairing/reset actions |
 
-Pin map is in headers under `firmware/main/`.
+The pin map is in `firmware/main/config.h`. How it was verified is in `docs/hardware/README.md`.
 
-### Wiring (FPC cable pins -> ESP32-C6 GPIO)
+### Wiring (20-contact FPC U4 -> ESP32-C6 GPIO)
 
-#### Display (ST7789)
+| Signal | FPC contact | GPIO |
+|---|---|---|
+| LCD SCLK | 4 | GPIO6 |
+| LCD MOSI | 5 | GPIO7 |
+| LCD DC | 7 | GPIO10 |
+| LCD RST | 8 | GPIO11 |
+| LCD CS | 9 | GPIO3 |
+| LCD backlight (active low) | 2 | GPIO2 |
+| Touch SCL | 13 | GPIO5 |
+| Touch SDA | 14 | GPIO4 |
+| Touch INT | 15 | GPIO20 |
+| Touch RST | 16 | GPIO19 |
+| WS2812 LED | - | GPIO15 |
 
-- Pin 3 (Orange) -> GPIO7
-- Pin 4 (Green) -> GPIO6
-- Pin 5 (Blue) -> GPIO10
-- Pin 6 (Purple) -> GPIO11
-- Pin 7 (Gray) -> GPIO3
-- Pin 8 (Orange) -> GPIO2
-
-#### Touch (CST816S)
-
-- Pin 9 (Green) -> GPIO0
-- Pin 10 (Blue) -> GPIO1
-- Pin 11 (Purple) -> GPIO20
-- Pin 12 (Gray) -> GPIO19
+Touch INT is on GPIO20, which cannot wake the ESP32-C6 from deep sleep (only GPIO0-7 can).
 
 ---
 

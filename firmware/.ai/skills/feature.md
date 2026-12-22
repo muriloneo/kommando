@@ -19,7 +19,7 @@ Kommando Nano displays 6 configurable touch tiles on a 172×320 ST7789V2 display
 | `ui_panel.c/.h` | LVGL UI: 2×3 tile grid, header bar, connection overlay, night-mode scheme, dimmer badge + slider |
 | `backlight.c/.h` | LEDC PWM backlight: `backlight_init()`, `backlight_set(uint8_t)`, `backlight_get()` |
 | `led.c/.h` | WS2812 single-pixel status LED via `espressif__led_strip` |
-| `button.c/.h` | GPIO9: short press = wake, 5 s = re-pair, 10 s = factory reset |
+| `button.c/.h` | GPIO0: short press = wake, 5 s = re-pair, 10 s = factory reset |
 
 **Zigbee cluster**: custom `0xFC11` (manuf `0x1234`) on endpoint 1; endpoints 2–6 expose OnOff only.
 **Settings** (attr `0x0010`–`0x0016`): backlight, dim timeout, dim level, night mode, night brightness, deep sleep enable, deep sleep timeout — all R/W, persisted to NVS.
@@ -28,7 +28,7 @@ Kommando Nano displays 6 configurable touch tiles on a 172×320 ST7789V2 display
 
 - Never suggest Arduino framework — ESP-IDF native APIs only
 - Never change GPIO assignments without updating `config.h` as the only source of truth
-- Touch INT must remain on a GPIO 0–7 (deep-sleep ext0 wake constraint on ESP32-C6)
+- Touch INT is on GPIO20, so touch cannot wake from deep sleep (ESP32-C6 wakes on GPIO 0–7 only)
 - Keep memory footprint low — no heap fragmentation; prefer static allocation
 - Preserve low-power behavior: screen dim + deep sleep state machine in `display.c`
 - Don't break existing ZCL attribute IDs or command protocol — Z2M converter and HA blueprint depend on them

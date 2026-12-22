@@ -123,8 +123,8 @@ uv run --with pymupdf python docs/hardware/tools/decoded_connectors.py   # modul
    carries no label in the vendor schematic (`TP_RST` is declared only on its J3 header,
    pin 11). The line may be dead on the ribbon — drive it anyway (harmless), but do not rely
    on a software touch-reset until this is checked.
-3. **Stale docs to fix:** `README.md` (wiring table + "Button | GPIO9"), `firmware/repo-context.md`,
-   `firmware/.ai/skills/debug.md` still carry the old design's numbers.
+3. **Stale pin numbers:** `firmware/repo-context.md` (generated, not in git) and
+   `firmware/easyeda.json` still carry the old design's numbers.
 
 ---
 
