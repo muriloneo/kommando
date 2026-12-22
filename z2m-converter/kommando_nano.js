@@ -16,6 +16,9 @@ const ATTR_NIGHT_BL = 0x0014;
 const ATTR_DEEP_SLEEP = 0x0015;
 const ATTR_SLEEP_TIMEOUT = 0x0016;
 
+const ZCL_BOOLEAN = 0x10;
+const ZCL_UINT8 = 0x20;
+const ZCL_UINT16 = 0x21;
 const ZCL_CHARSTR = 0x42;
 
 function normalizeRaw(raw) {
@@ -38,11 +41,9 @@ function decodeCharStr(raw) {
 }
 
 function encodeCharStr(str) {
-    const s = String(str);
-    const buf = Buffer.alloc(s.length + 1);
-    buf.writeUInt8(s.length, 0);
-    buf.write(s, 1);
-    return buf;
+    /* The length prefix counts bytes: accented characters take more than one. */
+    const data = Buffer.from(String(str), 'utf8');
+    return Buffer.concat([Buffer.from([data.length]), data]);
 }
 
 function parseTileIndexFromUiCmd(uiCmd) {
@@ -133,7 +134,7 @@ const fzLocal = {
     },
 
     ui_attrs: {
-        cluster: UI_CLUSTER,
+        cluster: String(UI_CLUSTER), /* unregistered clusters are named by their decimal ID */
         type: ['attributeReport', 'readResponse'],
         convert: (model, msg) => {
             const result = {};
@@ -268,13 +269,13 @@ const definition = {
         }),
 
         /* panel config entities from custom cluster */
-        m.numeric({name: 'backlight', cluster: UI_CLUSTER, attribute: ATTR_BACKLIGHT, access: 'ALL', valueMin: 0, valueMax: 255}),
-        m.numeric({name: 'screen_timeout', cluster: UI_CLUSTER, attribute: ATTR_SCR_TIMEOUT, access: 'ALL'}),
-        m.numeric({name: 'dim_level', cluster: UI_CLUSTER, attribute: ATTR_DIM_LEVEL, access: 'ALL', valueMin: 0, valueMax: 255}),
-        m.numeric({name: 'night_brightness', cluster: UI_CLUSTER, attribute: ATTR_NIGHT_BL, access: 'ALL', valueMin: 0, valueMax: 255}),
-        m.numeric({name: 'sleep_timeout', cluster: UI_CLUSTER, attribute: ATTR_SLEEP_TIMEOUT, access: 'ALL'}),
-        m.binary({name: 'night_mode', cluster: UI_CLUSTER, attribute: ATTR_NIGHT_MODE, valueOn: [true, 1], valueOff: [false, 0], access: 'ALL'}),
-        m.binary({name: 'deep_sleep', cluster: UI_CLUSTER, attribute: ATTR_DEEP_SLEEP, valueOn: [true, 1], valueOff: [false, 0], access: 'ALL'}),
+        m.numeric({name: 'backlight', cluster: UI_CLUSTER, attribute: {ID: ATTR_BACKLIGHT, type: ZCL_UINT8}, access: 'ALL', valueMin: 0, valueMax: 255}),
+        m.numeric({name: 'screen_timeout', cluster: UI_CLUSTER, attribute: {ID: ATTR_SCR_TIMEOUT, type: ZCL_UINT16}, access: 'ALL'}),
+        m.numeric({name: 'dim_level', cluster: UI_CLUSTER, attribute: {ID: ATTR_DIM_LEVEL, type: ZCL_UINT8}, access: 'ALL', valueMin: 0, valueMax: 255}),
+        m.numeric({name: 'night_brightness', cluster: UI_CLUSTER, attribute: {ID: ATTR_NIGHT_BL, type: ZCL_UINT8}, access: 'ALL', valueMin: 0, valueMax: 255}),
+        m.numeric({name: 'sleep_timeout', cluster: UI_CLUSTER, attribute: {ID: ATTR_SLEEP_TIMEOUT, type: ZCL_UINT16}, access: 'ALL'}),
+        m.binary({name: 'night_mode', cluster: UI_CLUSTER, attribute: {ID: ATTR_NIGHT_MODE, type: ZCL_BOOLEAN}, valueOn: [true, 1], valueOff: [false, 0], access: 'ALL'}),
+        m.binary({name: 'deep_sleep', cluster: UI_CLUSTER, attribute: {ID: ATTR_DEEP_SLEEP, type: ZCL_BOOLEAN}, valueOn: [true, 1], valueOff: [false, 0], access: 'ALL'}),
     ],
 
     fromZigbee: [

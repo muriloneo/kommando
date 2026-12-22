@@ -62,7 +62,7 @@ blueprint:
 
     night_brightness_entity:
       name: Night brightness helper entity
-      description: Optional number/input_number helper to sync panel night brightness (0-100)
+      description: Optional number/input_number helper to sync panel night brightness (0-255)
       default: ""
       selector:
         entity:
@@ -898,7 +898,7 @@ action:
                   - service: mqtt.publish
                     data:
                       topic: "{{ panel_topic }}/set"
-                      payload: '{"night_mode":{{ 1 if trigger.to_state.state in ["on","true","True","1"] else 0 }}}'
+                      payload: '{"night_mode":{{ "true" if trigger.to_state.state in ["on","true","True","1"] else "false" }}}'
               - conditions:
                   - condition: trigger
                     id: helper_night_brightness
@@ -918,7 +918,7 @@ action:
                   - service: mqtt.publish
                     data:
                       topic: "{{ panel_topic }}/set"
-                      payload: '{"deep_sleep":{{ 1 if trigger.to_state.state in ["on","true","True","1"] else 0 }}}'
+                      payload: '{"deep_sleep":{{ "true" if trigger.to_state.state in ["on","true","True","1"] else "false" }}}'
               - conditions:
                   - condition: trigger
                     id: helper_sleep_timeout
