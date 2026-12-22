@@ -146,7 +146,7 @@ static void ui_set_connection_state(bool connected, const char *msg)
     if (!g_lvgl_ready) return;
     if (lvgl_port_lock(0)) {
         ui_panel_set_connection_overlay(connected, msg);
-        lvgl_port_unlock();
+        display_ui_unlock();
     }
 }
 
@@ -987,7 +987,7 @@ static esp_err_t zb_action_handler(esp_zb_core_action_callback_id_t cb_id, const
             /* Repaint tile "on" colours */
             if (g_lvgl_ready && lvgl_port_lock(0)) {
                 ui_panel_set_night_mode(g_night_mode);
-                lvgl_port_unlock();
+                display_ui_unlock();
             }
             ESP_LOGI(TAG, "Night mode → %s", g_night_mode ? "ON" : "OFF");
             return ESP_OK;

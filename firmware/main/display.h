@@ -45,6 +45,10 @@ extern volatile bool g_screen_hw_sleeping;
  */
 extern volatile bool g_lvgl_ready;
 
+/* Use instead of lvgl_port_unlock() after changing the UI from a task other
+ * than LVGL's own: it also wakes the LVGL task so the change is drawn at once. */
+void display_ui_unlock(void);
+
 /**
  * Screen-timeout monitor task (long-running FreeRTOS task).
  * Dims the backlight after SCREEN_TIMEOUT_DEFAULT_SEC seconds of inactivity,

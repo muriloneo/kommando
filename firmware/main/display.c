@@ -68,6 +68,14 @@ extern uint8_t  g_night_brightness;
 extern bool     g_night_mode;
 extern uint8_t  g_backlight_level;
 
+void display_ui_unlock(void)
+{
+    lvgl_port_unlock();
+    /* An idle LVGL task sleeps up to 500 ms and does not notice changes made by
+     * other tasks. Wake it so they are drawn at once. */
+    lvgl_port_task_wake(LVGL_PORT_EVENT_USER, NULL);
+}
+
 lv_display_t *display_init(void)
 {
     /*

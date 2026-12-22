@@ -96,7 +96,7 @@ static void lcd_task(void *arg)
         ui_panel_build(disp);
         /* Zigbee may have joined before the overlay existed */
         if (zb_is_joined()) ui_panel_set_connection_overlay(true, NULL);
-        lvgl_port_unlock();
+        display_ui_unlock();
     }
 
     /*
@@ -106,7 +106,7 @@ static void lcd_task(void *arg)
      */
     if (lvgl_port_lock(0)) {
         load_tile_config_from_nvs();
-        lvgl_port_unlock();
+        display_ui_unlock();
     }
 
     /* Apply startup backlight (respects night mode) */
@@ -114,7 +114,7 @@ static void lcd_task(void *arg)
         backlight_set(g_night_brightness);
         if (lvgl_port_lock(0)) {
             ui_panel_set_night_mode(true);
-            lvgl_port_unlock();
+            display_ui_unlock();
         }
     } else {
         backlight_set(g_backlight_level);
