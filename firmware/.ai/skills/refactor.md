@@ -4,13 +4,13 @@ Refactor Kommando Nano firmware (ESP32-C6) safely and with measurable justificat
 
 ## Project context
 
-Kommando Nano is a Zigbee touchscreen wall panel. The firmware is ESP-IDF v6.0-beta2, modular by design. Key stability constraints:
+Kommando Nano is a Zigbee touchscreen wall panel. The firmware is ESP-IDF v6.0, modular by design. Key stability constraints:
 
 - `config.h` is the single source of truth for all GPIO pins, ZCL IDs, OTA macros — never inline these values elsewhere
 - ZCL cluster `0xFC11` attribute IDs (`0x0000`–`0x0016`) and command protocol (`C:`, `S:`, `D:`, `N:`, `B:`) are contractual — Zigbee2MQTT external converter and HA blueprint depend on them; changing them is a breaking change
 - Tile report format `T:<id>:<state>` on attribute `0x0001` is also contractual
-- GPIO4 (Touch INT) must stay on GPIO 0–7 for deep-sleep ext0 wake on ESP32-C6
-- Touch RST (GPIO20) reset sequence (LOW → 10 ms → HIGH → 50 ms) in `display.c` is hardware-required
+- Touch INT is GPIO20 and cannot wake from deep sleep (ESP32-C6 wakes on GPIO 0–7 only)
+- Touch RST (GPIO19) reset sequence (LOW → 10 ms → HIGH → 50 ms) in `display.c` is hardware-required
 - OTA state machine in `zigbee.c` (`s_ota_partition`, `s_ota_handle`, `zb_ota_reset_state()`) must remain safe on any error path — no partial boot
 - `app_update` must stay in CMakeLists REQUIRES for OTA link
 - LVGL runs in `lcd_task`; Zigbee in `zigbee_task`; tile events flow via `s_tile_event_queue` — do not collapse these task boundaries
