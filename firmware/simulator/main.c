@@ -7,7 +7,7 @@
  * Usage (after cmake build):
  *   ./kommando_sim
  *
- * Keyboard shortcuts (handled in the event loop):
+ * Keyboard shortcuts:
  *   N  — toggle night mode
  *   C  — cycle connection overlay (connecting / connected)
  *   0–5 — toggle tile 0–5 on/off
@@ -167,6 +167,32 @@ static void handle_key(SDL_Keycode key)
     }
 }
 
+/*
+ * LVGL's SDL driver pumps the SDL event queue itself. Filter the events rather
+ * than polling here too, which would steal mouse events from LVGL. Closing the
+ * window is kept from LVGL, whose own quit path crashes, and ends our loop.
+ */
+static bool s_running = true;
+
+static int event_filter(void *userdata, SDL_Event *e)
+{
+    (void)userdata;
+    if (e->type == SDL_QUIT ||
+        (e->type == SDL_WINDOWEVENT && e->window.event == SDL_WINDOWEVENT_CLOSE)) {
+        s_running = false;
+        return 0;
+    }
+    if (e->type == SDL_KEYDOWN) {
+        SDL_Keycode key = e->key.keysym.sym;
+        if (key == SDLK_q || key == SDLK_ESCAPE) {
+            s_running = false;
+        } else {
+            handle_key(key);
+        }
+    }
+    return 1;
+}
+
 /* ============================================================
    MAIN
    ============================================================ */
@@ -202,23 +228,8 @@ int main(int argc, char *argv[])
     printf("[sim] Keys: N=night  C=connection  0-5=toggle tile  +/-=brightness  Q/Esc=quit\n");
 
     /* --- Main event loop --- */
-    bool running = true;
-    while (running) {
-        /* Feed SDL events to LVGL and handle our hotkeys */
-        SDL_Event e;
-        while (SDL_PollEvent(&e)) {
-            if (e.type == SDL_QUIT) {
-                running = false;
-            } else if (e.type == SDL_KEYDOWN) {
-                if (e.key.keysym.sym == SDLK_q ||
-                    e.key.keysym.sym == SDLK_ESCAPE) {
-                    running = false;
-                } else {
-                    handle_key(e.key.keysym.sym);
-                }
-            }
-        }
-
+    SDL_SetEventFilter(event_filter, NULL);
+    while (s_running) {
         /* LVGL timer handler (runs animations, redraws, etc.) */
         uint32_t time_till_next = lv_timer_handler();
         SDL_Delay(time_till_next > 10 ? 10 : (uint32_t)time_till_next);

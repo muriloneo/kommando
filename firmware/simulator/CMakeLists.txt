@@ -36,7 +36,7 @@ target_include_directories(kommando_sim PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}"   # lv_conf.h lives here
     "${LVGL_DIR}"                   # lvgl.h
     "${LVGL_DIR}/src"               # driver sub-headers
-    "../main/ui"                    # ui_panel.h, ui_state.h, ui_config.h, ui_events.h
+    "../main"                       # ui/ui_panel.h, ui/ui_state.h, ui/ui_config.h
 )
 
 target_link_libraries(kommando_sim PRIVATE SDL2::SDL2)
