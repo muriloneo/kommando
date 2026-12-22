@@ -25,12 +25,12 @@
  *
  * Concurrency model: led_task is the SOLE owner of the LED hardware (RMT
  * channel for WS2812, or plain GPIO fallback). All public setters only
- * mutate state + raise a dirty flag; the task writes pixels on its next
- * tick. This avoids cross-task RMT races that were observed previously.
+ * mutate state + raise a dirty flag and notify the task, which writes the
+ * pixels. This avoids cross-task RMT races that were observed previously.
  *
  * Power model: for static patterns (OFF / SOLID_ON / ERROR / RGB override)
- * the task only re-emits pixels when state actually changed. Animated
- * patterns (PAIRING / IDLE_BREATHING) re-emit every tick.
+ * the task blocks until a setter notifies it. Animated patterns (PAIRING /
+ * IDLE_BREATHING) re-emit every tick.
  */
 
 #include <stdint.h>
@@ -51,8 +51,7 @@ static const char *TAG = "led";
 
 /* ---- Tunables ---------------------------------------------------------- */
 
-#define LED_TASK_TICK_MS        20     /* base tick; also feeds the watchdog */
-#define LED_TASK_IDLE_TICK_MS  100     /* when both WS2812 and GPIO disabled */
+#define LED_TASK_TICK_MS        20     /* fastest animation step */
 #define LED_PAIRING_PERIOD_US  120000  /* 120 ms toggle */
 #define LED_BREATH_MIN           4
 #define LED_BREATH_MAX          64
@@ -81,12 +80,19 @@ static uint8_t          s_rgb_r         = 0;
 static uint8_t          s_rgb_g         = 0;
 static uint8_t          s_rgb_b         = 0;
 static volatile bool    s_dirty         = true;   /* force first paint */
+static TaskHandle_t     s_task          = NULL;
 
 static uint32_t         s_breath_speed_ms = 60;
 static int64_t          s_last_toggle_us  = 0;
 static bool             s_output_on       = false;
 
 /* ---- Helpers ----------------------------------------------------------- */
+
+static void mark_dirty(void)
+{
+  s_dirty = true;
+  if (s_task) xTaskNotifyGive(s_task);
+}
 
 static inline uint8_t cap(uint8_t v) { return v > LED_BRIGHTNESS_CAP ? LED_BRIGHTNESS_CAP : v; }
 
@@ -133,21 +139,21 @@ static bool step_pattern(int64_t now_us)
 {
   /* RGB override wins over pattern. */
   if (s_rgb_override) {
-    if (s_dirty) { write_rgb(s_rgb_r, s_rgb_g, s_rgb_b); s_dirty = false; }
+    if (s_dirty) { s_dirty = false; write_rgb(s_rgb_r, s_rgb_g, s_rgb_b); }
     return false;
   }
 
   switch (s_pattern) {
     case LED_PATTERN_OFF:
-      if (s_dirty) { write_rgb(0, 0, 0); s_dirty = false; }
+      if (s_dirty) { s_dirty = false; write_rgb(0, 0, 0); }
       return false;
 
     case LED_PATTERN_SOLID_ON:
-      if (s_dirty) { write_rgb(LED_SOLID_R, LED_SOLID_G, LED_SOLID_B); s_dirty = false; }
+      if (s_dirty) { s_dirty = false; write_rgb(LED_SOLID_R, LED_SOLID_G, LED_SOLID_B); }
       return false;
 
     case LED_PATTERN_ERROR:
-      if (s_dirty) { write_rgb(LED_ERROR_R, 0, 0); s_dirty = false; }
+      if (s_dirty) { s_dirty = false; write_rgb(LED_ERROR_R, 0, 0); }
       return false;
 
     case LED_PATTERN_PAIRING:
@@ -186,15 +192,19 @@ static void led_task(void *arg)
   (void)arg;
   while (true) {
     if (!s_enabled && !s_ws2812) {
-      vTaskDelay(pdMS_TO_TICKS(LED_TASK_IDLE_TICK_MS));
+      ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
       continue;
     }
     const int64_t now_us = esp_timer_get_time();
     const bool animated = step_pattern(now_us);
 
-    uint32_t delay_ms = animated ? s_breath_speed_ms : LED_TASK_TICK_MS;
+    if (!animated) {
+      ulTaskNotifyTake(pdTRUE, portMAX_DELAY);   /* nothing to do until a setter runs */
+      continue;
+    }
+    uint32_t delay_ms = s_breath_speed_ms;
     if (delay_ms < LED_TASK_TICK_MS) delay_ms = LED_TASK_TICK_MS;
-    vTaskDelay(pdMS_TO_TICKS(delay_ms));
+    ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(delay_ms));
   }
 }
 
@@ -233,7 +243,7 @@ esp_err_t led_init(void)
   /* Paint OFF immediately so the LED is in a known state. */
   write_rgb(0, 0, 0);
 
-  const BaseType_t task_ok = xTaskCreate(led_task, "remote_led", 2048, NULL, 4, NULL);
+  const BaseType_t task_ok = xTaskCreate(led_task, "remote_led", 2048, NULL, 4, &s_task);
   ESP_RETURN_ON_FALSE(task_ok == pdPASS, ESP_FAIL, TAG, "Failed to create LED task");
   return ESP_OK;
 }
@@ -244,7 +254,7 @@ void led_set_pattern(led_pattern_t pattern)
   s_rgb_override   = false;
   s_pattern        = pattern;
   s_last_toggle_us = esp_timer_get_time();
-  s_dirty          = true;
+  mark_dirty();
 }
 
 void led_set_breath_speed(int ms)
@@ -264,11 +274,11 @@ void led_set_rgb(uint8_t r, uint8_t g, uint8_t b)
   s_rgb_g        = cap(g);
   s_rgb_b        = cap(b);
   s_rgb_override = true;
-  s_dirty        = true;
+  mark_dirty();
 }
 
 void led_clear_rgb_override(void)
 {
   s_rgb_override = false;
-  s_dirty        = true;
+  mark_dirty();
 }
