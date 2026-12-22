@@ -98,7 +98,7 @@ static esp_err_t apply_configure(const parsed_cmd_t *p)
         lv_obj_set_style_bg_color(s_tiles[id].tile,
             keep_state ? on_color : lv_color_make(COLOR_TILE_OFF),
             LV_PART_MAIN);
-        lvgl_port_unlock();
+        display_ui_unlock();
     }
 
     s_tiles[id].configured           = true;
@@ -111,7 +111,7 @@ static esp_err_t apply_configure(const parsed_cmd_t *p)
     /* Clear dimmer badge on reconfigure */
     if (s_tiles[id].tile != NULL && g_lvgl_ready && lvgl_port_lock(0)) {
         ui_panel_update_dimmer_badge(id, false);
-        lvgl_port_unlock();
+        display_ui_unlock();
     }
 
     ESP_LOGI(TAG, "Tile[%d] %s — icon='%s' name='%s'",
@@ -132,12 +132,14 @@ static esp_err_t apply_set_state(const parsed_cmd_t *p)
     bool old_state = s_tiles[id].state;
     s_tiles[id].state = p->state;
 
-    if (s_tiles[id].tile != NULL && g_lvgl_ready && lvgl_port_lock(0)) {
+    /* HA echoes every tap back: redraw only when the state really changed */
+    if (old_state != p->state &&
+        s_tiles[id].tile != NULL && g_lvgl_ready && lvgl_port_lock(0)) {
         lv_color_t on_color = ui_panel_get_on_color();
         lv_obj_set_style_bg_color(s_tiles[id].tile,
             p->state ? on_color : lv_color_make(COLOR_TILE_OFF),
             LV_PART_MAIN);
-        lvgl_port_unlock();
+        display_ui_unlock();
     }
 
     ESP_LOGI(TAG, "Tile[%d] '%s' %s → %s",
@@ -155,7 +157,7 @@ static esp_err_t apply_dimmer(const parsed_cmd_t *p)
 
     if (s_tiles[id].tile != NULL && g_lvgl_ready && lvgl_port_lock(0)) {
         ui_panel_update_dimmer_badge(id, s_tiles[id].dimmable);
-        lvgl_port_unlock();
+        display_ui_unlock();
     }
 
     ESP_LOGI(TAG, "Tile[%d] dimmer -> enabled=%d level=%d",

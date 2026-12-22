@@ -366,6 +366,10 @@ void ui_panel_hide_dimmer(void)
     lv_obj_add_flag(s_dimmer_overlay, LV_OBJ_FLAG_HIDDEN);
     s_dimmer_tile_id = -1;
     s_dimmer_is_panel = false;
+    if (s_dimmer_idle_timer) {
+        lv_timer_delete(s_dimmer_idle_timer);
+        s_dimmer_idle_timer = NULL;
+    }
 }
 
 void ui_panel_set_connection_overlay(bool connected, const char *status_text)
@@ -374,11 +378,19 @@ void ui_panel_set_connection_overlay(bool connected, const char *status_text)
 
     if (connected) {
         lv_obj_add_flag(s_conn_overlay, LV_OBJ_FLAG_HIDDEN);
+        /* A hidden spinner keeps animating and stops LVGL from going idle */
+        lv_anim_delete(s_conn_spinner, NULL);
         return;
     }
 
     if (status_text && s_conn_label) {
         lv_label_set_text(s_conn_label, status_text);
+    }
+    if (lv_obj_has_flag(s_conn_overlay, LV_OBJ_FLAG_HIDDEN)) {
+        /* Same speed and sweep as before: this only restarts the animation */
+        lv_spinner_set_anim_params(s_conn_spinner,
+                                   lv_spinner_get_anim_duration(s_conn_spinner),
+                                   lv_spinner_get_arc_sweep(s_conn_spinner));
     }
     lv_obj_clear_flag(s_conn_overlay, LV_OBJ_FLAG_HIDDEN);
 }

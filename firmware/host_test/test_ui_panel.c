@@ -149,6 +149,27 @@ static void test_connection_overlay(void)
     EXPECT(!connecting_shown(), "overlay hides once connected");
     ui_panel_set_connection_overlay(false, "Lost");
     EXPECT(connecting_shown(), "overlay comes back on disconnect");
+    EXPECT(lv_anim_count_running() > 0, "spinner turns again on disconnect");
+}
+
+/* With nothing to draw, LVGL must have no timer due: the LVGL task then sleeps. */
+static void test_idle_when_nothing_happens(void)
+{
+    reset();
+    run_ms(1000);
+    EXPECT(lv_anim_count_running() == 0, "hidden spinner does not keep animating");
+
+    press_tile(0, TILE_LONG_PRESS_MS + 200);
+    EXPECT(dimmer_open(), "dimmer opens");
+    run_ms(DIMMER_IDLE_TIMEOUT_MS + 1000);
+    EXPECT(!dimmer_open(), "dimmer closes by itself");
+
+    /* The device reads touch on interrupt, so ignore the polling timer here */
+    lv_timer_t *read_timer = lv_indev_get_read_timer(lv_indev_get_next(NULL));
+    lv_timer_pause(read_timer);
+    run_ms(200);
+    EXPECT(lv_timer_handler() == LV_NO_TIMER_READY, "no timer left running");
+    lv_timer_resume(read_timer);
 }
 
 static void test_layout(void)
@@ -312,6 +333,7 @@ int main(void)
     run_ms(100);
 
     test_connection_overlay();
+    test_idle_when_nothing_happens();
     test_layout();
     test_tap();
     test_long_press_opens_dimmer();
