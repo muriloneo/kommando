@@ -12,6 +12,10 @@ include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 idf_build_set_property(MINIMAL_BUILD ON)
 project(kommando)
 
+# The app is built for size (sdkconfig). LVGL draws in software, so build it for speed.
+idf_component_get_property(lvgl_lib lvgl__lvgl COMPONENT_LIB)
+target_compile_options(${lvgl_lib} PRIVATE -O2)
+
 find_package(Python3 COMPONENTS Interpreter)
 if(Python3_Interpreter_FOUND)
 	string(REPLACE "." ";" _project_ver_parts "${PROJECT_VER}")
