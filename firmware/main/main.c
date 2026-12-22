@@ -94,6 +94,8 @@ static void lcd_task(void *arg)
     vTaskDelay(pdMS_TO_TICKS(100));
     if (lvgl_port_lock(0)) {
         ui_panel_build(disp);
+        /* Zigbee may have joined before the overlay existed */
+        if (zb_is_joined()) ui_panel_set_connection_overlay(true, NULL);
         lvgl_port_unlock();
     }
 

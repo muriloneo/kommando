@@ -7,6 +7,7 @@ idf_component_register(
         "commands_parse.c"
         "commands_dedupe.c"
         "display.c"
+        "screen_timeout.c"
         "ui/ui_panel.c"
         "ui/ui_state.c"
         "ui/ui_theme.c"

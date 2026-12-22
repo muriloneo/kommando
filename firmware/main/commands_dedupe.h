@@ -17,7 +17,7 @@ extern "C" {
 #endif
 
 #ifndef CMD_DEDUPE_ENTRY_MAX
-#define CMD_DEDUPE_ENTRY_MAX 64
+#define CMD_DEDUPE_ENTRY_MAX (CMD_PARSE_PAYLOAD_MAX + 1)   /* longest payload + NUL */
 #endif
 
 typedef struct {
