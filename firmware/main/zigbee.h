@@ -37,6 +37,9 @@ extern uint16_t g_sleep_timeout_sec;    /* ZB attr 0x0016 */
  */
 void zigbee_task(void *arg);
 
+/** True while the panel is joined to a Zigbee network. */
+bool zb_is_joined(void);
+
 /**
  * Send a tile-tap event to the coordinator via the OnOff cluster.
  * Called through esp_zb_scheduler_alarm() from tiles.c.

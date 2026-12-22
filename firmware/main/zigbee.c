@@ -21,6 +21,7 @@
 #include "config.h"
 #include "backlight.h"
 #include "commands.h"
+#include "commands_parse.h"
 #include "tiles.h"
 #include "ui/ui_panel.h"
 #include "led.h"
@@ -87,7 +88,7 @@ static uint8_t s_basic_model[32]        = {0};
 /* ============================================================
    INTERNAL STATE
    ============================================================ */
-static bool       s_zb_joined    = false;
+static volatile bool s_zb_joined = false;   /* read by lcd_task via zb_is_joined() */
 static bool       s_ready_acked  = false;
 static uint16_t   s_ready_report_count = 0;
 static bool       s_recovery_factory_reset_pending = false;
@@ -120,6 +121,24 @@ static void zb_ota_reset_state(bool abort_session)
     s_ota_handle = 0;
     s_ota_in_progress = false;
     s_ota_tagid_received = false;
+}
+
+bool zb_is_joined(void)
+{
+    return s_zb_joined;
+}
+
+/* Copy the settings restored from NVS into the ZCL attribute storage, so a
+ * read from Z2M returns the live values and not the compile-time defaults. */
+static void zb_sync_setting_attrs(void)
+{
+    s_attr_backlight     = g_backlight_level;
+    s_attr_scr_timeout   = g_screen_timeout_sec;
+    s_attr_dim_level     = g_dim_level;
+    s_attr_night_mode    = g_night_mode ? 1 : 0;
+    s_attr_night_bl      = g_night_brightness;
+    s_attr_deep_sleep    = g_deep_sleep_enabled ? 1 : 0;
+    s_attr_sleep_timeout = g_sleep_timeout_sec;
 }
 
 static void ui_set_connection_state(bool connected, const char *msg)
@@ -686,7 +705,7 @@ static esp_err_t zb_ota_upgrade_status_handler(esp_zb_zcl_ota_upgrade_value_mess
     switch (message.upgrade_status) {
     case ESP_ZB_ZCL_OTA_UPGRADE_STATUS_START:
         ESP_LOGI(TAG, "-- OTA upgrade start");
-        zb_ota_reset_state(false);
+        zb_ota_reset_state(true);   /* free the handle of an interrupted transfer */
         total_size = 0;
         offset = 0;
         start_time_us = esp_timer_get_time();
@@ -909,13 +928,11 @@ static esp_err_t zb_action_handler(esp_zb_core_action_callback_id_t cb_id, const
 
             if (should_drop_duplicate_cfg(buf)) return ESP_OK;
 
-            /* Persist C: tile config to NVS */
-            char tmp[64];
-            strncpy(tmp, buf, sizeof(tmp) - 1);
-            char *sp, *cmd = strtok_r(tmp, ":", &sp), *id_str = strtok_r(NULL, ":", &sp);
-            if (cmd && id_str && strcmp(cmd, "C") == 0) {
-                int tid = atoi(id_str);
-                if (tid >= 0 && tid < MAX_TILES) save_tile_to_nvs(tid, buf);
+            /* Persist valid C: tile config to NVS */
+            parsed_cmd_t parsed;
+            if (parse_ha_command(buf, &parsed) == CMD_PARSE_OK &&
+                parsed.kind == CMD_KIND_CONFIGURE) {
+                save_tile_to_nvs(parsed.tile_id, buf);
             }
 
             if (!g_lvgl_ready) {
@@ -968,7 +985,7 @@ static esp_err_t zb_action_handler(esp_zb_core_action_callback_id_t cb_id, const
             backlight_set(level);
 
             /* Repaint tile "on" colours */
-            if (lvgl_port_lock(0)) {
+            if (g_lvgl_ready && lvgl_port_lock(0)) {
                 ui_panel_set_night_mode(g_night_mode);
                 lvgl_port_unlock();
             }
@@ -1143,6 +1160,7 @@ static void zigbee_init(void)
     ESP_LOGI(TAG, "Initializing...");
 
     zb_load_recovery_marker();
+    zb_sync_setting_attrs();
 
     esp_zb_cfg_t zb_cfg = {
         .esp_zb_role          = ESP_ZB_DEVICE_TYPE_ROUTER,

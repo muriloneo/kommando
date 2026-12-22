@@ -6,8 +6,8 @@
  * Pure-C parser for the HA command protocol. No ESP-IDF deps.
  */
 
-/* strtok_r / strnlen are POSIX — expose them on glibc/musl host builds.
- * ESP-IDF's newlib already provides them; the macro is a no-op there. */
+/* strnlen is POSIX — expose it on glibc/musl host builds.
+ * ESP-IDF's newlib already provides it; the macro is a no-op there. */
 #ifndef _POSIX_C_SOURCE
 #define _POSIX_C_SOURCE 200809L
 #endif
@@ -16,6 +16,21 @@
 
 #include <string.h>
 #include <stdlib.h>
+
+/*
+ * Return the field at *cursor and advance past its ':' (NULL when no fields
+ * are left). Unlike strtok_r, empty fields are kept, so "C:1::Name" is seen
+ * as a missing icon instead of an icon called "Name".
+ */
+static char *next_field(char **cursor)
+{
+    char *field = *cursor;
+    if (!field) return NULL;
+    char *sep = strchr(field, ':');
+    if (sep) *sep++ = '\0';
+    *cursor = sep;
+    return field;
+}
 
 static int parse_int_clamped(const char *s, int lo, int hi, int *out)
 {
@@ -56,14 +71,14 @@ cmd_parse_status_t parse_ha_command(const char *payload, parsed_cmd_t *out)
     if (plen > CMD_PARSE_PAYLOAD_MAX) return CMD_PARSE_ERR_MALFORMED;
 
     /* Work on a local copy so the caller's buffer is untouched and
-     * strtok_r can mutate freely. */
+     * next_field can mutate freely. */
     char buf[CMD_PARSE_PAYLOAD_MAX + 1];
     memcpy(buf, payload, plen);
     buf[plen] = '\0';
 
-    char *saveptr = NULL;
-    char *cmd     = strtok_r(buf,  ":", &saveptr);
-    char *id_str  = strtok_r(NULL, ":", &saveptr);
+    char *cursor = buf;
+    char *cmd    = next_field(&cursor);
+    char *id_str = next_field(&cursor);
 
     if (!cmd || !id_str) return CMD_PARSE_ERR_MALFORMED;
     if (cmd[0] == '\0' || cmd[1] != '\0') {
@@ -82,8 +97,8 @@ cmd_parse_status_t parse_ha_command(const char *payload, parsed_cmd_t *out)
 
     switch (cmd[0]) {
         case 'C': {
-            char *icon = strtok_r(NULL, ":", &saveptr);
-            char *name = strtok_r(NULL, "",  &saveptr); /* rest of string */
+            char *icon = next_field(&cursor);
+            char *name = cursor;   /* rest of string, may contain ':' */
             if (!icon || icon[0] == '\0') return CMD_PARSE_ERR_MISSING_ARG;
 
             out->kind = CMD_KIND_CONFIGURE;
@@ -96,16 +111,16 @@ cmd_parse_status_t parse_ha_command(const char *payload, parsed_cmd_t *out)
             return CMD_PARSE_OK;
         }
         case 'S': {
-            char *st = strtok_r(NULL, ":", &saveptr);
+            char *st = next_field(&cursor);
             if (!st || st[0] == '\0') return CMD_PARSE_ERR_MISSING_ARG;
             out->kind  = CMD_KIND_SET_STATE;
             out->state = (strcmp(st, "1") == 0);
             return CMD_PARSE_OK;
         }
         case 'D': {
-            char *en = strtok_r(NULL, ":", &saveptr);
-            char *lv = strtok_r(NULL, ":", &saveptr);
-            if (!en || !lv) return CMD_PARSE_ERR_MISSING_ARG;
+            char *en = next_field(&cursor);
+            char *lv = next_field(&cursor);
+            if (!en || !lv || en[0] == '\0' || lv[0] == '\0') return CMD_PARSE_ERR_MISSING_ARG;
             int e = 0, l = 0;
             if (parse_int_clamped(en, 0, 1,   &e) != 0) return CMD_PARSE_ERR_MALFORMED;
             if (parse_int_clamped(lv, 0, 100, &l) != 0) return CMD_PARSE_ERR_MALFORMED;
@@ -115,8 +130,8 @@ cmd_parse_status_t parse_ha_command(const char *payload, parsed_cmd_t *out)
             return CMD_PARSE_OK;
         }
         case 'L': {
-            char *lv = strtok_r(NULL, ":", &saveptr);
-            if (!lv) return CMD_PARSE_ERR_MISSING_ARG;
+            char *lv = next_field(&cursor);
+            if (!lv || lv[0] == '\0') return CMD_PARSE_ERR_MISSING_ARG;
             int l = 0;
             if (parse_int_clamped(lv, 0, 100, &l) != 0) return CMD_PARSE_ERR_MALFORMED;
             out->kind  = CMD_KIND_LEVEL;

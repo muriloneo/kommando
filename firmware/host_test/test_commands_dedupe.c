@@ -77,6 +77,31 @@ static void test_reset_clears(void)
     CHECK(cmd_dedupe_should_drop(&cache, "C:3:home:Hub") == false);
 }
 
+static void test_longest_payload(void)
+{
+    /* Every payload the parser accepts must be cached whole. */
+    cmd_dedupe_cache_t cache;
+    cmd_dedupe_reset(&cache);
+    char s[CMD_PARSE_PAYLOAD_MAX + 1];
+    memset(s, 'n', sizeof(s));
+    memcpy(s, "C:0:bulb:", 9);
+    s[CMD_PARSE_PAYLOAD_MAX] = '\0';
+    CHECK(cmd_dedupe_should_drop(&cache, s) == false);
+    CHECK(cmd_dedupe_should_drop(&cache, s) == true);
+    s[CMD_PARSE_PAYLOAD_MAX - 1] = 'z';   /* differs in the last byte only */
+    CHECK(cmd_dedupe_should_drop(&cache, s) == false);
+}
+
+static void test_other_commands_keep_the_cache(void)
+{
+    cmd_dedupe_cache_t cache;
+    cmd_dedupe_reset(&cache);
+    CHECK(cmd_dedupe_should_drop(&cache, "C:0:bulb:Lamp") == false);
+    CHECK(cmd_dedupe_should_drop(&cache, "S:0:1") == false);
+    CHECK(cmd_dedupe_should_drop(&cache, "C:0::Lamp") == false);   /* invalid */
+    CHECK(cmd_dedupe_should_drop(&cache, "C:0:bulb:Lamp") == true);
+}
+
 int main(void)
 {
     test_basic_dedupe();
@@ -84,6 +109,8 @@ int main(void)
     test_non_configure_never_drops();
     test_invalid_inputs();
     test_reset_clears();
+    test_longest_payload();
+    test_other_commands_keep_the_cache();
     printf("%d/%d assertions passed\n", g_assertions, g_assertions);
     return 0;
 }

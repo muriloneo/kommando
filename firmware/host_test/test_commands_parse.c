@@ -206,6 +206,62 @@ static void test_payload_not_mutated(void)
            "payload buffer not mutated");
 }
 
+static void test_empty_fields(void)
+{
+    parsed_cmd_t p;
+    EXPECT_EQ_INT(parse_ha_command("C:1::Lamp", &p), CMD_PARSE_ERR_MISSING_ARG,
+                  "empty icon does not swallow the name");
+    EXPECT_EQ_INT(parse_ha_command("S:1:",      &p), CMD_PARSE_ERR_MISSING_ARG, "S empty state");
+    EXPECT_EQ_INT(parse_ha_command("D:1::50",   &p), CMD_PARSE_ERR_MISSING_ARG, "D empty enable");
+    EXPECT_EQ_INT(parse_ha_command("D:1:1:",    &p), CMD_PARSE_ERR_MISSING_ARG, "D empty level");
+    EXPECT_EQ_INT(parse_ha_command("L:1:",      &p), CMD_PARSE_ERR_MISSING_ARG, "L empty level");
+    EXPECT_EQ_INT(parse_ha_command("S::1",      &p), CMD_PARSE_ERR_MALFORMED,   "empty tile id");
+    EXPECT_EQ_INT(parse_ha_command(":1:1",      &p), CMD_PARSE_ERR_UNKNOWN_CMD, "empty command");
+    EXPECT_EQ_INT(parse_ha_command(":::",       &p), CMD_PARSE_ERR_UNKNOWN_CMD, "only separators");
+}
+
+static void test_non_numeric(void)
+{
+    parsed_cmd_t p;
+    EXPECT_EQ_INT(parse_ha_command("S:x:1",   &p), CMD_PARSE_ERR_MALFORMED, "text tile id");
+    EXPECT_EQ_INT(parse_ha_command("L:1:abc", &p), CMD_PARSE_ERR_MALFORMED, "text level");
+    EXPECT_EQ_INT(parse_ha_command("D:1:x:5", &p), CMD_PARSE_ERR_MALFORMED, "text enable");
+    /* Home Assistant templates may render floats */
+    EXPECT_EQ_INT(parse_ha_command("L:1:50.0", &p), CMD_PARSE_OK, "float level: ok");
+    EXPECT_EQ_INT(p.level, 50, "float level: integer part");
+}
+
+static void test_configure_edges(void)
+{
+    parsed_cmd_t p;
+    EXPECT_EQ_INT(parse_ha_command("C:5:bulb", &p), CMD_PARSE_OK, "C without name: ok");
+    EXPECT_EQ_STR(p.name, "", "C without name: empty name");
+    EXPECT_EQ_INT(parse_ha_command("C:5:bulb::x", &p), CMD_PARSE_OK, "C name with leading colon: ok");
+    EXPECT_EQ_STR(p.name, ":x", "C name with leading colon: kept");
+    EXPECT_EQ_INT(parse_ha_command("C:5:mdi-a-very-long-icon-name:n", &p), CMD_PARSE_OK, "long icon: ok");
+    EXPECT_EQ_INT(strlen(p.icon), CMD_PARSE_ICON_MAX - 1, "long icon: truncated");
+    EXPECT_EQ_STR(p.name, "n", "long icon: name intact");
+}
+
+static void test_payload_length_boundary(void)
+{
+    char s[CMD_PARSE_PAYLOAD_MAX + 2];
+    parsed_cmd_t p;
+    memset(s, 'n', sizeof(s));
+    memcpy(s, "C:0:bulb:", 9);
+    s[CMD_PARSE_PAYLOAD_MAX + 1] = '\0';
+    EXPECT_EQ_INT(parse_ha_command(s, &p), CMD_PARSE_ERR_MALFORMED, "one byte too long");
+    s[CMD_PARSE_PAYLOAD_MAX] = '\0';
+    EXPECT_EQ_INT(parse_ha_command(s, &p), CMD_PARSE_OK, "exactly the maximum");
+}
+
+static void test_status_strings(void)
+{
+    EXPECT_EQ_STR(cmd_parse_status_str(CMD_PARSE_OK), "OK", "status OK");
+    EXPECT_EQ_STR(cmd_parse_status_str(CMD_PARSE_ERR_TILE_RANGE), "TILE_RANGE", "status range");
+    EXPECT_EQ_STR(cmd_parse_status_str((cmd_parse_status_t)-99), "UNKNOWN", "status fallback");
+}
+
 int main(void)
 {
     test_configure_full();
@@ -224,6 +280,11 @@ int main(void)
     test_unknown_cmd();
     test_name_truncation();
     test_payload_not_mutated();
+    test_empty_fields();
+    test_non_numeric();
+    test_configure_edges();
+    test_payload_length_boundary();
+    test_status_strings();
 
     printf("%d/%d assertions passed\n", g_total - g_failures, g_total);
     return g_failures == 0 ? 0 : 1;

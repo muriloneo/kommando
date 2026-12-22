@@ -22,6 +22,7 @@
 #include "tiles.h"    /* s_last_touch_tick                               */
 #include "config.h"
 #include "power.h"
+#include "screen_timeout.h"
 
 #include <string.h>
 #include "freertos/FreeRTOS.h"
@@ -158,7 +159,7 @@ lv_display_t *display_init(void)
         .x_max = LCD_H_RES,
         .y_max = LCD_V_RES,
         .rst_gpio_num = GPIO_NUM_NC,       /* Already reset manually above    */
-        .int_gpio_num = PIN_TOUCH_INT,     /* GPIO4 — deep-sleep wake capable */
+        .int_gpio_num = PIN_TOUCH_INT,     /* GPIO20: not deep-sleep wake capable */
         .levels          = {.reset = 0, .interrupt = 0},
         .flags           = {.swap_xy = 0, .mirror_x = 0, .mirror_y = 0},
         .interrupt_callback = NULL,
@@ -204,11 +205,11 @@ lv_display_t *display_init(void)
    ============================================================
    State machine:
      ACTIVE  — backlight at user level, touch resets the timer
-     DIMMED  — backlight at dim_level after screen_timeout_sec
-     SLEEP   — backlight fully off after sleep_timeout_sec
+     DIMMED  — backlight at dim_level after screen_timeout_sec (0 = never)
+     SLEEP   — backlight fully off after sleep_timeout_sec     (0 = never)
               (if deep_sleep_enabled → esp_deep_sleep_start if INT wired)
 ============================================================ */
-typedef enum { SCREEN_ACTIVE, SCREEN_DIMMED, SCREEN_SLEEP } screen_state_t;
+/* The transition rules live in screen_timeout.c (pure C, host-tested). */
 
 /* ST7789 commands for hardware sleep */
 #define ST7789_CMD_SLPIN   0x10
@@ -243,22 +244,25 @@ void display_timeout_task(void *arg)
     vTaskDelay(pdMS_TO_TICKS(500));
 
     while (1) {
-        /* Poll less often when screen is sleeping — saves CPU cycles */
-        vTaskDelay(pdMS_TO_TICKS(
-            state == SCREEN_SLEEP ? SLEEP_CHECK_INTERVAL_MS * 5
-                                  : SLEEP_CHECK_INTERVAL_MS));
+        vTaskDelay(pdMS_TO_TICKS(SLEEP_CHECK_INTERVAL_MS));
 
+        /* Read the touch tick once, before "now": a touch landing mid-loop must
+         * neither be missed nor make the idle time wrap around. */
+        TickType_t touch  = s_last_touch_tick;           /* volatile — tiles.c   */
         TickType_t now    = xTaskGetTickCount();
-        TickType_t idle   = now - s_last_touch_tick;     /* volatile — tiles.c   */
+        TickType_t idle   = now - touch;
         uint32_t   idle_s = (uint32_t)(idle / configTICK_RATE_HZ);
 
         uint8_t  target_level = g_night_mode ? g_night_brightness : g_backlight_level;
         uint16_t screen_to    = g_screen_timeout_sec;
         uint16_t sleep_to     = g_sleep_timeout_sec;
 
+        screen_state_t next = screen_timeout_next(state, touch != last_seen,
+                                                  idle_s, screen_to, sleep_to);
+
         switch (state) {
         case SCREEN_ACTIVE:
-            if (idle_s >= screen_to) {
+            if (next == SCREEN_DIMMED) {
                 backlight_set(g_dim_level);
                 state = SCREEN_DIMMED;
                 g_screen_active = false;
@@ -269,7 +273,7 @@ void display_timeout_task(void *arg)
 
         case SCREEN_DIMMED:
             /* Touch detected — wake back up */
-            if (s_last_touch_tick != last_seen || idle_s < screen_to) {
+            if (next == SCREEN_ACTIVE) {
                 backlight_set(target_level);
                 state = SCREEN_ACTIVE;
                 g_screen_active = true;
@@ -277,7 +281,7 @@ void display_timeout_task(void *arg)
                 ESP_LOGI(TAG, "Screen woken");
                 break;
             }
-            if (idle_s >= sleep_to) {
+            if (next == SCREEN_SLEEP) {
                 backlight_set(0);
                 lcd_enter_sleep();             /* DISPOFF + SLPIN → ~10 µA LCD power */
                 state = SCREEN_SLEEP;
@@ -298,7 +302,7 @@ void display_timeout_task(void *arg)
 
         case SCREEN_SLEEP:
             /* Any touch wakes screen */
-            if (s_last_touch_tick != last_seen) {
+            if (next == SCREEN_ACTIVE) {
                 lcd_exit_sleep();              /* SLPOUT + 120 ms + DISPON */
                 backlight_set(target_level);
                 state = SCREEN_ACTIVE;
@@ -309,6 +313,6 @@ void display_timeout_task(void *arg)
             break;
         }
 
-        last_seen = s_last_touch_tick;
+        last_seen = touch;
     }
 }
