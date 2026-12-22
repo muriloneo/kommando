@@ -137,7 +137,7 @@ void ui_theme_init(void)
     lv_style_set_bg_opa(&theme_style_dimmer_badge, LV_OPA_COVER);
     lv_style_set_width(&theme_style_dimmer_badge, UI_BADGE_SIZE);
     lv_style_set_height(&theme_style_dimmer_badge, UI_BADGE_SIZE);
-    lv_style_set_opa(&theme_style_dimmer_badge, LV_OPA_TRANSP);  /* Hidden by default */
+    /* Visibility is controlled by LV_OBJ_FLAG_HIDDEN, not by opacity. */
 
     /* ---- Connection overlay ---- */
     style_init_if_needed(&theme_style_conn_overlay);
@@ -224,6 +224,7 @@ void ui_theme_apply_grid(lv_obj_t *grid)
 {
     lv_obj_add_style(grid, &theme_style_grid, LV_PART_MAIN);
     lv_obj_clear_flag(grid, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_align(grid, LV_ALIGN_BOTTOM_MID, 0, 0);   /* below the header */
     /* Grid layout descriptors are set in ui_panel_build() */
 }
 

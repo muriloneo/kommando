@@ -30,6 +30,7 @@
 #include "ui_state.h"     /* s_tiles[], ui_tile_t                     */
 #include "lvgl.h"
 #include <stdio.h>        /* snprintf */
+#include <string.h>       /* strncpy */
 
 static const char *TAG = "ui_panel";
 
@@ -158,6 +159,9 @@ static void tile_event_cb(lv_event_t *e)
 
     if (code == LV_EVENT_LONG_PRESSED) {
         if (!t->dimmable) {
+            /* A slow press that woke a dimmed screen must not toggle on
+             * release: by then the screen already counts as active. */
+            if (!was_active && !was_hw_sleeping) t->suppress_next_click = true;
             UI_LOGI(TAG, "Tile[%d] hold ignored: not dimmable", t->id);
             return;
         }
