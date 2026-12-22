@@ -21,6 +21,18 @@ permissions:
   contents: write
 
 jobs:
+  host-tests:
+    if: |
+      github.event_name == 'pull_request' ||
+      (github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/'))
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Run host tests (pure C, no ESP-IDF)
+        run: make -C firmware/host_test -j"$(nproc)" check
+
   firmware-ci:
     if: |
       github.event_name == 'pull_request' ||
@@ -138,7 +150,7 @@ jobs:
 
   auto-release-branch:
     if: github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/')
-    needs: firmware-ci
+    needs: [firmware-ci, host-tests]
     runs-on: ubuntu-latest
 
     steps:
