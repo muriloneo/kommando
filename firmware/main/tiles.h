@@ -37,6 +37,7 @@ typedef enum {
     TILE_EVT_TAP = 0,
     TILE_EVT_HOLD,
     TILE_EVT_DIM,
+    TILE_EVT_BACKLIGHT,   /* panel brightness, value = 0-255, no tile */
 } tile_evt_type_t;
 
 typedef struct {
@@ -83,6 +84,13 @@ void tiles_on_hold(int tile_id, uint8_t current_level);
  * Updates per-tile level and resets the debounce timer.
  */
 void tile_slider_level_cb(int tile_id, uint8_t level);
+
+/**
+ * tiles_report_backlight — Queue a panel brightness report.
+ * UI callbacks hold the LVGL lock, so they must not take the Zigbee lock:
+ * the Zigbee task takes the two in the opposite order and both would hang.
+ */
+void tiles_report_backlight(uint8_t level);
 
 /**
  * tile_report_task — FreeRTOS task body.
