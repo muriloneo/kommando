@@ -15,7 +15,7 @@ Open-source smart-home control hardware for Home Assistant, brand "Styr Lab". Tw
 
 ## Pins (current board, match `firmware/main/config.h`)
 
-LCD: MOSI 7, CLK 6, CS 3, DC 10, RST 11, BL 2 (active low). Touch: SDA 4, SCL 5, INT 20, RST 19. LED 15. Button 0. USB D-/D+ 12/13.
+LCD: MOSI 7, CLK 6, CS 3, DC 10, RST 11, BL 2 (active low). Touch: SDA 4, SCL 5, INT 20 (1 in the battery build), RST 19. LED 15. Button 0. USB D-/D+ 12/13.
 
 `firmware/repo-context.md` (generated, not in git) and `ki-kad/easyeda.json` (local only) describe an older design and are wrong for this board. Older chats in `history/` repeat it. The net labels on U4 pads 4/5 and 13/14 are crossed; the copper is right.
 

@@ -174,7 +174,7 @@ lv_display_t *display_init(void)
         .x_max = LCD_H_RES,
         .y_max = LCD_V_RES,
         .rst_gpio_num = GPIO_NUM_NC,       /* Already reset manually above    */
-        .int_gpio_num = PIN_TOUCH_INT,     /* GPIO20: not deep-sleep wake capable */
+        .int_gpio_num = PIN_TOUCH_INT,     /* Battery build: GPIO1, can wake the chip */
         .levels          = {.reset = 0, .interrupt = 0},
         .flags           = {.swap_xy = 0, .mirror_x = 0, .mirror_y = 0},
         .interrupt_callback = NULL,

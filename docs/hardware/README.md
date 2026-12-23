@@ -40,6 +40,10 @@ Elsewhere on the board: button = **IO0** (net `BOOT`), WS2812 status LED = **IO1
 Touch INT (IO20) is outside the C6's LP_IO range (GPIO0–7), so **touch cannot wake from deep
 sleep**; only the button (IO0) can.
 
+**Battery build** (`firmware/sdkconfig.battery`): touch INT moves to **IO1**, which is in that range and
+is not routed to the screen connector on this board. Tested 2026-12-23 on an ESP32-C6 dev board with contact 15 wired to IO1:
+touch wakes it from deep sleep. A battery revision of the board should route contact 15 to IO1.
+
 ---
 
 ## 2. How this was established
