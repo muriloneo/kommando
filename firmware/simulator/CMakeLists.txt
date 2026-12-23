@@ -3,9 +3,11 @@ project(kommando_sim C)
 set(CMAKE_C_STANDARD 11)
 
 # ============================================================
-# SDL2
+# Window backend: LVGL's own Win32 driver on Windows, SDL2 elsewhere
 # ============================================================
-find_package(SDL2 REQUIRED)
+if(NOT WIN32)
+    find_package(SDL2 REQUIRED)
+endif()
 
 # ============================================================
 # LVGL source tree
@@ -14,7 +16,10 @@ set(LVGL_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../managed_components/lvgl__lvgl")
 
 # Collect all LVGL C files, then strip platform-specific drivers we don't use
 file(GLOB_RECURSE LVGL_SOURCES "${LVGL_DIR}/src/*.c")
-list(FILTER LVGL_SOURCES EXCLUDE REGEX ".*/(evdev|libinput|nuttx|opengles|qnx|uefi|wayland|x11|windows)/.*")
+list(FILTER LVGL_SOURCES EXCLUDE REGEX ".*/(evdev|libinput|nuttx|opengles|qnx|uefi|wayland|x11)/.*")
+if(NOT WIN32)
+    list(FILTER LVGL_SOURCES EXCLUDE REGEX ".*/windows/.*")
+endif()
 
 # ============================================================
 # Simulator executable
@@ -39,7 +44,14 @@ target_include_directories(kommando_sim PRIVATE
     "../main"                       # ui/ui_panel.h, ui/ui_state.h, ui/ui_config.h
 )
 
-target_link_libraries(kommando_sim PRIVATE SDL2::SDL2)
+if(NOT WIN32)
+    target_link_libraries(kommando_sim PRIVATE SDL2::SDL2)
+endif()
+
+# The sources are UTF-8; /MP compiles in parallel; C5287 is LVGL-internal enum noise
+if(MSVC)
+    target_compile_options(kommando_sim PRIVATE /utf-8 /MP /wd5287)
+endif()
 
 # Silence LVGL's internal deprecation noise on GCC/Clang
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
@@ -52,10 +64,8 @@ endif()
 message(STATUS "")
 message(STATUS "Kommando UI Simulator targets:")
 message(STATUS "  cmake --build . --target kommando_sim")
-message(STATUS "  ./kommando_sim")
-message(STATUS "")
-message(STATUS "On Windows with vcpkg SDL2:")
-message(STATUS "  cmake -DCMAKE_TOOLCHAIN_FILE=<vcpkg>/scripts/buildsystems/vcpkg.cmake ..")
+message(STATUS "On Windows (Visual Studio Build Tools, no SDL2 needed):")
+message(STATUS "  .\\Debug\\kommando_sim.exe")
 message(STATUS "On Linux/macOS (SDL2 from package manager):")
-message(STATUS "  cmake ..")
+message(STATUS "  ./kommando_sim")
 message(STATUS "")

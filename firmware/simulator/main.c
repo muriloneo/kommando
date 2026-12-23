@@ -1,7 +1,7 @@
 /**
  * simulator/main.c — Kommando UI desktop simulator.
  *
- * Builds the LVGL UI against an SDL2 window so you can iterate on
+ * Builds the LVGL UI against a desktop window (Win32 or SDL2) so you can iterate on
  * ui_panel.c / ui_state.c without touching any ESP32 hardware.
  *
  * Usage (after cmake build):
@@ -20,10 +20,16 @@
 #include <stdint.h>
 #include <string.h>
 
-#include "SDL2/SDL.h"
 #include "lvgl.h"
+#ifdef _WIN32
+#include <windows.h>
+#include "src/drivers/windows/lv_windows_display.h"
+#include "src/drivers/windows/lv_windows_input.h"
+#else
+#include "SDL2/SDL.h"
 #include "src/drivers/sdl/lv_sdl_window.h"
 #include "src/drivers/sdl/lv_sdl_mouse.h"
+#endif
 
 #include "ui/ui_panel.h"
 #include "ui/ui_state.h"
@@ -125,39 +131,45 @@ static void demo_configure_tiles(void)
 }
 
 /* ============================================================
-   KEYBOARD HANDLER  (SDL_KEYDOWN events)
+   KEYBOARD HANDLER  (SDL keycodes equal ASCII for these keys)
    ============================================================ */
 
-static void handle_key(SDL_Keycode key)
+static volatile bool s_running = true;
+
+static void handle_key(int key)
 {
     switch (key) {
-        case SDLK_n:
+        case 'q': case 27: /* Esc */
+            s_running = false;
+            break;
+
+        case 'n':
             s_night_mode = !s_night_mode;
             ui_panel_set_night_mode(s_night_mode);
             printf("[sim] night mode → %s\n", s_night_mode ? "ON" : "OFF");
             break;
 
-        case SDLK_c:
+        case 'c':
             s_connected = !s_connected;
-            ui_panel_set_connection_overlay(s_connected, s_connected ? NULL : "Connecting…");
+            ui_panel_set_connection_overlay(s_connected, s_connected ? NULL : "Connecting...");
             printf("[sim] connection → %s\n", s_connected ? "connected" : "connecting");
             break;
 
-        case SDLK_0: case SDLK_1: case SDLK_2:
-        case SDLK_3: case SDLK_4: case SDLK_5: {
-            int idx = key - SDLK_0;
+        case '0': case '1': case '2':
+        case '3': case '4': case '5': {
+            int idx = key - '0';
             ui_panel_apply_tile(idx, s_tiles[idx].configured, s_tiles[idx].name,
                                 s_tiles[idx].dimmable, !s_tiles[idx].state, s_tiles[idx].level);
             printf("[sim] keyboard toggle tile[%d] → %s\n", idx, s_tiles[idx].state ? "ON" : "OFF");
             break;
         }
 
-        case SDLK_PLUS: case SDLK_EQUALS:
+        case '+': case '=':
             s_backlight_pct = (s_backlight_pct < 100) ? s_backlight_pct + 10 : 100;
             printf("[sim] backlight → %d%%\n", s_backlight_pct);
             break;
 
-        case SDLK_MINUS:
+        case '-':
             s_backlight_pct = (s_backlight_pct > 0) ? s_backlight_pct - 10 : 0;
             printf("[sim] backlight → %d%%\n", s_backlight_pct);
             break;
@@ -167,13 +179,44 @@ static void handle_key(SDL_Keycode key)
     }
 }
 
+#ifdef _WIN32
+/*
+ * Runs on the window's thread, ahead of LVGL's own window procedure. Closing
+ * the window ends our loop instead of destroying the display under LVGL.
+ */
+static WNDPROC s_lvgl_wndproc;
+
+static LRESULT CALLBACK sim_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
+{
+    if (msg == WM_CLOSE) {
+        s_running = false;
+        return 0;
+    }
+    if (msg == WM_CHAR) {
+        int key = (int)wp;
+        if (key >= 'A' && key <= 'Z') key += 'a' - 'A';
+        lv_lock();
+        handle_key(key);
+        lv_unlock();
+        return 0;
+    }
+    if (msg == WM_PAINT) {
+        /* LVGL's driver ignores this: redraw, e.g. after a minimize */
+        lv_lock();
+        lv_obj_invalidate(lv_screen_active());
+        lv_unlock();
+    }
+    /* Keep a drag alive outside the window, or its release is never seen */
+    if (msg == WM_LBUTTONDOWN) SetCapture(hwnd);
+    if (msg == WM_LBUTTONUP) ReleaseCapture();
+    return CallWindowProcW(s_lvgl_wndproc, hwnd, msg, wp, lp);
+}
+#else
 /*
  * LVGL's SDL driver pumps the SDL event queue itself. Filter the events rather
  * than polling here too, which would steal mouse events from LVGL. Closing the
  * window is kept from LVGL, whose own quit path crashes, and ends our loop.
  */
-static bool s_running = true;
-
 static int event_filter(void *userdata, SDL_Event *e)
 {
     (void)userdata;
@@ -183,15 +226,11 @@ static int event_filter(void *userdata, SDL_Event *e)
         return 0;
     }
     if (e->type == SDL_KEYDOWN) {
-        SDL_Keycode key = e->key.keysym.sym;
-        if (key == SDLK_q || key == SDLK_ESCAPE) {
-            s_running = false;
-        } else {
-            handle_key(key);
-        }
+        handle_key(e->key.keysym.sym);
     }
     return 1;
 }
+#endif
 
 /* ============================================================
    MAIN
@@ -204,6 +243,25 @@ int main(int argc, char *argv[])
     /* --- LVGL init --- */
     lv_init();
 
+#ifdef _WIN32
+    SetConsoleOutputCP(CP_UTF8);
+
+    /* --- Win32 display, 172×320 at 2× zoom. Must not hold lv_lock here. --- */
+    lv_display_t *disp = lv_windows_create_display(L"Kommando UI Simulator",
+                                                   LCD_H_RES, LCD_V_RES, 200, false, true);
+    if (!disp) {
+        fprintf(stderr, "[sim] could not create the window\n");
+        return 1;
+    }
+    /* The driver allocates its buffer from a timer. A UI built before that
+     * misses its first refresh and the window stays blank. */
+    while (!lv_display_get_buf_active(disp)) {
+        lv_timer_handler();
+        Sleep(5);
+    }
+    lv_lock();
+    lv_windows_acquire_pointer_indev(disp);
+#else
     /* --- SDL2 display (matches real panel resolution 172×320) --- */
     lv_display_t *disp = lv_sdl_window_create(LCD_H_RES, LCD_V_RES);
     lv_sdl_window_set_title(disp, "Kommando UI Simulator");
@@ -213,6 +271,7 @@ int main(int argc, char *argv[])
     /* --- SDL2 mouse/touch input --- */
     lv_indev_t *mouse = lv_sdl_mouse_create();
     (void)mouse;
+#endif
 
     /* --- Wire platform callbacks and build the UI --- */
     ui_panel_init(&s_sim_cbs);
@@ -228,6 +287,16 @@ int main(int argc, char *argv[])
     printf("[sim] Keys: N=night  C=connection  0-5=toggle tile  +/-=brightness  Q/Esc=quit\n");
 
     /* --- Main event loop --- */
+#ifdef _WIN32
+    HWND hwnd = lv_windows_get_display_window_handle(disp);
+    s_lvgl_wndproc = (WNDPROC)GetWindowLongPtrW(hwnd, GWLP_WNDPROC);
+    SetWindowLongPtrW(hwnd, GWLP_WNDPROC, (LONG_PTR)sim_wndproc);
+    lv_unlock();
+    while (s_running) {
+        uint32_t time_till_next = lv_timer_handler();
+        Sleep(time_till_next > 10 ? 10 : time_till_next);
+    }
+#else
     SDL_SetEventFilter(event_filter, NULL);
     while (s_running) {
         /* LVGL timer handler (runs animations, redraws, etc.) */
@@ -237,5 +306,6 @@ int main(int argc, char *argv[])
 
     lv_sdl_quit();
     SDL_Quit();
+#endif
     return 0;
 }
