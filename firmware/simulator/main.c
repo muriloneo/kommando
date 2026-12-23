@@ -240,12 +240,19 @@ int main(int argc, char *argv[])
 {
     (void)argc; (void)argv;
 
+#ifdef _WIN32
+    /* No console of our own: log to the terminal we were started from, if any */
+    if (!GetStdHandle(STD_OUTPUT_HANDLE) && AttachConsole(ATTACH_PARENT_PROCESS)) {
+        SetConsoleOutputCP(CP_UTF8);
+        freopen("CONOUT$", "w", stdout);
+        freopen("CONOUT$", "w", stderr);
+    }
+#endif
+
     /* --- LVGL init --- */
     lv_init();
 
 #ifdef _WIN32
-    SetConsoleOutputCP(CP_UTF8);
-
     /* --- Win32 display, 172×320 at 2× zoom. Must not hold lv_lock here. --- */
     lv_display_t *disp = lv_windows_create_display(L"Kommando UI Simulator",
                                                    LCD_H_RES, LCD_V_RES, 200, false, true);

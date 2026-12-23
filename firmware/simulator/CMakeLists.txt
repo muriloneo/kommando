@@ -48,6 +48,14 @@ if(NOT WIN32)
     target_link_libraries(kommando_sim PRIVATE SDL2::SDL2)
 endif()
 
+# Windowed program: starting it does not open a terminal
+if(WIN32)
+    set_target_properties(kommando_sim PROPERTIES WIN32_EXECUTABLE ON)
+endif()
+if(MSVC)
+    target_link_options(kommando_sim PRIVATE /ENTRY:mainCRTStartup)   # keep plain main()
+endif()
+
 # The sources are UTF-8; /MP compiles in parallel; C5287 is LVGL-internal enum noise
 if(MSVC)
     target_compile_options(kommando_sim PRIVATE /utf-8 /MP /wd5287)
