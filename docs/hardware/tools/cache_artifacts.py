@@ -39,7 +39,7 @@ SCRIPTS = {
     "sch_full.py": "reconstruct connector pin->net tables from text coords",
     "sch_j1.py": "J1 full pin list",
     "sch_crops.py": "tight high-DPI crops (sch_j1/j2/j3.png) for vision",
-    "provenance.py": "trace firmware/easyeda.json netlist vs current board (README table origin)",
+    "provenance.py": "trace ki-kad/easyeda.json netlist vs current board (README table origin)",
     "config_h_diff.py": "config.h HEAD vs working-tree pin diff",
     "config_h_patch_v3.py": "config.h pin patch generator (v3)",
     "config_h_patch_v4.py": "config.h pin patch generator (v4)",

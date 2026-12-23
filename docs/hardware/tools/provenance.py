@@ -2,8 +2,8 @@ import json, os, re, zipfile, glob, collections
 
 REPO = r"C:/codes/esp32/kommando"
 
-print("=== A) firmware/easyeda.json — nets + the pins they touch ===")
-p = REPO + "/firmware/easyeda.json"
+print("=== A) ki-kad/easyeda.json — nets + the pins they touch ===")
+p = REPO + "/ki-kad/easyeda.json"
 txt = open(p, encoding="utf-8", errors="replace").read()
 try:
     j = json.loads(txt)

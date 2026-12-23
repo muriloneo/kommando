@@ -75,7 +75,7 @@ only these two pairs ever looked plausible.
 
 ## 4. Where the wrong table came from
 
-`firmware/easyeda.json` is the **early dual-connector design**, not this board:
+`ki-kad/easyeda.json` (local, not in git) is the **early dual-connector design**, not this board:
 
 ```
 SPI_CLK  : [U1,GPIO6] <-> [J2,LCD_CLK]      SPI_MOSI : [U1,GPIO7] <-> [J2,LCD_DIN]
@@ -124,7 +124,7 @@ uv run --with pymupdf python docs/hardware/tools/decoded_connectors.py   # modul
    pin 11). The line may be dead on the ribbon — drive it anyway (harmless), but do not rely
    on a software touch-reset until this is checked.
 3. **Stale pin numbers:** `firmware/repo-context.md` (generated, not in git) and
-   `firmware/easyeda.json` still carry the old design's numbers.
+   `ki-kad/easyeda.json` (local, not in git) still carry the old design's numbers.
 
 ---
 
