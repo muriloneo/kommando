@@ -67,9 +67,23 @@ typedef struct {
     lv_color_t card_icon_on;
     lv_color_t bar_puck_on;     /* Slide: icon circle on bar_fill      */
     lv_color_t bar_icon_on;
+
+    /* Glass layout only. The screen itself stays flat: over 320 px a cream
+     * gradient breaks into pink and green bands in RGB565. */
+    bool       glass;
+    lv_color_t groove, groove_end;
+    lv_color_t shine, shine_end;    /* Raised glass surface            */
+    lv_color_t edge;            /* Light catching the rim of the glass */
+    lv_color_t shadow;
 } ui_palette_t;
 
-const ui_palette_t *ui_theme_palette(bool night);
+const ui_palette_t *ui_theme_palette(bool glass, bool night);
+
+/** Fill an object with a top to bottom gradient. */
+void ui_theme_gradient(lv_obj_t *o, lv_color_t top, lv_color_t bottom);
+
+/** Turn an object into a raised piece of glass. Its 1 px border moves children by 1 px. */
+void ui_theme_raise(lv_obj_t *o, const ui_palette_t *pal, int shadow);
 
 /** A plain rectangle: no theme styles, no scrolling, not clickable. */
 lv_obj_t *ui_theme_box(lv_obj_t *parent, int x, int y, int w, int h,

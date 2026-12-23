@@ -108,6 +108,20 @@ static void swipe(int x0, int y0, int x1, int y1, uint32_t ms)
     run_ms(100);
 }
 
+/* Like swipe(), but rests at the end until the last position has been read */
+static void drag(int x0, int y0, int x1, int y1, uint32_t ms)
+{
+    s_pressed = true;
+    for (uint32_t t = 0; t <= ms + 100; t += 5) {
+        int done = (int)LV_MIN(t, ms);
+        s_point.x = x0 + (x1 - x0) * done / (int)ms;
+        s_point.y = y0 + (y1 - y0) * done / (int)ms;
+        run_ms(5);
+    }
+    s_pressed = false;
+    run_ms(100);
+}
+
 static void press_tile(int id, uint32_t ms)
 {
     lv_area_t a;
@@ -138,7 +152,23 @@ static lv_obj_t *find_text(lv_obj_t *root, const char *text)
     return NULL;
 }
 
-static lv_obj_t *slider(void)      { return find_class(lv_screen_active(), &lv_slider_class); }
+/* The Glass layout dims with a dial, the others with a slider */
+static lv_obj_t *slider(void)
+{
+    lv_obj_t *arc = find_class(lv_screen_active(), &lv_arc_class);
+    return arc ? arc : find_class(lv_screen_active(), &lv_slider_class);
+}
+static bool has_dial(void)         { return lv_obj_check_type(slider(), &lv_arc_class); }
+static int  dim_value(void)
+{
+    return has_dial() ? lv_arc_get_value(slider()) : lv_slider_get_value(slider());
+}
+static void set_dim_value(int v)
+{
+    if (has_dial()) lv_arc_set_value(slider(), v);
+    else            lv_slider_set_value(slider(), v, LV_ANIM_OFF);
+    lv_obj_send_event(slider(), LV_EVENT_VALUE_CHANGED, NULL);
+}
 static bool dimmer_open(void)      { return lv_obj_is_visible(slider()); }
 static bool connecting_shown(void)
 {
@@ -156,10 +186,19 @@ static void press_text(const char *text)
     press_at((a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2, 60);
 }
 
+static int layout_shown(void)
+{
+    return has_dial() ? UI_LAYOUT_GLASS : s_tiles[0].fill ? UI_LAYOUT_SLIDE : UI_LAYOUT_DAYLIGHT;
+}
+
 /* Each layout shows ON in its own way */
 static bool painted(int id, bool on, bool night)
 {
-    const ui_palette_t *p = ui_theme_palette(night);
+    const ui_palette_t *p = ui_theme_palette(has_dial(), night);
+    if (has_dial()) {
+        return lv_color_eq(lv_obj_get_style_text_color(s_tiles[id].icon_label, LV_PART_MAIN),
+                           on ? p->accent : p->icon);
+    }
     if (s_tiles[id].fill) {
         return lv_obj_has_flag(s_tiles[id].fill, LV_OBJ_FLAG_HIDDEN) == !on &&
                lv_color_eq(lv_obj_get_style_bg_color(s_tiles[id].fill, LV_PART_MAIN), p->bar_fill);
@@ -249,7 +288,7 @@ static void test_long_press_opens_dimmer(void)
     EXPECT(dimmer_open(), "long press opens the dimmer");
     EXPECT(s_holds == 1 && s_last_hold_level == 40, "hold is reported with the level");
     EXPECT(s_taps == 0 && !s_tiles[0].state, "releasing a long press does not toggle");
-    EXPECT(lv_slider_get_value(slider()) == 40, "slider starts at the tile level");
+    EXPECT(dim_value() == 40, "slider starts at the tile level");
 
     ui_panel_hide_dimmer();
     press_tile(0, 60);
@@ -288,8 +327,7 @@ static void test_dimmer_slider_and_idle_close(void)
 {
     reset();
     press_tile(0, TILE_LONG_PRESS_MS + 100);
-    lv_slider_set_value(slider(), 75, LV_ANIM_OFF);
-    lv_obj_send_event(slider(), LV_EVENT_VALUE_CHANGED, NULL);
+    set_dim_value(75);
     EXPECT(s_dims == 1 && s_last_dim_id == 0 && s_last_dim_level == 75, "slider reports the tile level");
     EXPECT(s_applies == 0, "tile dimmer leaves the panel brightness alone");
     run_ms(DIMMER_IDLE_TIMEOUT_MS - 1000);
@@ -304,11 +342,10 @@ static void test_header_brightness(void)
     press_at(LCD_H_RES / 2, HEADER_HEIGHT_PX / 2, 60);
     EXPECT(s_taps == 0, "header tap does not hit a tile");
     EXPECT(dimmer_open(), "header tap opens the brightness slider");
-    EXPECT(lv_slider_get_value(slider()) == 60, "slider starts at the panel brightness");
+    EXPECT(dim_value() == 60, "slider starts at the panel brightness");
 
     for (int v = 61; v <= 65; v++) {
-        lv_slider_set_value(slider(), v, LV_ANIM_OFF);
-        lv_obj_send_event(slider(), LV_EVENT_VALUE_CHANGED, NULL);
+        set_dim_value(v);
         run_ms(20);
     }
     EXPECT(s_applies == 5 && s_reports == 0, "brightness applies at once, report waits");
@@ -330,6 +367,19 @@ static void test_dimmer_drag(void)
     lv_area_t a;
     lv_obj_get_coords(slider(), &a);
     int x = (a.x1 + a.x2) / 2;
+    if (has_dial()) {
+        int y = (a.y1 + a.y2) / 2;
+        drag(x - 60, y, x, y - 60, 400);
+        EXPECT(LV_ABS(s_last_dim_level - 50) <= 1, "dragging to the top of the dial gives 50 %");
+        drag(x, y - 60, x + 60, y, 400);
+        EXPECT(LV_ABS(s_last_dim_level - 83) <= 1, "dragging on to the right gives 83 %");
+        drag(x + 60, y, x + 45, y + 60, 400);
+        EXPECT(s_last_dim_level == 100, "past the end stops at 100 %");
+        EXPECT(dimmer_open() && !settings_open(), "dragging the dial is not a swipe");
+        press_text("Done");
+        EXPECT(!dimmer_open() && s_taps == 0, "Done closes the dial");
+        return;
+    }
     swipe(x, a.y1 + 60, x, a.y1 - 8, 150);
     EXPECT(s_last_dim_level == 100, "dragging to the top gives 100 %");
     EXPECT(dimmer_open() && !settings_open(), "dragging up in the dimmer is not a swipe");
@@ -376,34 +426,60 @@ static void test_settings_open_and_close(void)
 
 static void test_switch_layout(void)
 {
+    static const char *const name[UI_LAYOUT_COUNT] = { "Daylight", "Slide", "Glass" };
     reset();
     ui_panel_apply_tile(0, true, "Ceiling", true, true, 50);
     s_tiles[0].icon = UI_ICON_LAMP;
     ui_panel_refresh_tile(0);
-    bool bars = s_tiles[0].fill != NULL;
+    int first = layout_shown();
 
     ui_panel_show_settings();
     run_ms(50);
-    press_text(bars ? "Daylight" : "Slide");
-    EXPECT(s_layouts == 1 && s_last_layout == (bars ? UI_LAYOUT_DAYLIGHT : UI_LAYOUT_SLIDE), "the choice is reported once");
-    EXPECT((s_tiles[0].fill != NULL) == !bars, "the tiles are rebuilt in the other layout");
-    EXPECT(painted(0, true, false), "the tile is still ON");
-    EXPECT(strcmp(lv_label_get_text(s_tiles[0].name_label), "Ceiling") == 0, "the name survives");
-    EXPECT(strcmp(lv_label_get_text(s_tiles[0].icon_label), UI_ICON_LAMP) == 0, "the icon survives");
-    EXPECT(strcmp(lv_label_get_text(s_tiles[0].state_label), "50%") == 0, "the level survives");
-    press_text(bars ? "Daylight" : "Slide");
-    EXPECT(s_layouts == 1, "picking the current layout does nothing");
+    for (int i = 1; i <= UI_LAYOUT_COUNT; i++) {   /* the last step returns to the first */
+        int next = (first + i) % UI_LAYOUT_COUNT;
+        press_text(name[next]);
+        EXPECT(s_layouts == i && s_last_layout == next, "the choice is reported once");
+        EXPECT(layout_shown() == next, "the panel is rebuilt in the chosen layout");
+        EXPECT(settings_open(), "the settings stay open");
+        EXPECT(painted(0, true, false), "the tile is still ON");
+        EXPECT(strcmp(lv_label_get_text(s_tiles[0].name_label), "Ceiling") == 0, "the name survives");
+        EXPECT(strcmp(lv_label_get_text(s_tiles[0].icon_label), UI_ICON_LAMP) == 0, "the icon survives");
+        EXPECT(strcmp(lv_label_get_text(s_tiles[0].state_label), "50%") == 0, "the level survives");
+        press_text(name[next]);
+        EXPECT(s_layouts == i, "picking the current layout does nothing");
+    }
 
     ui_panel_set_night_mode(true);
     run_ms(50);
     EXPECT(settings_open(), "night mode keeps the settings open");
     ui_panel_set_night_mode(false);
     run_ms(50);
-    press_text(bars ? "Slide" : "Daylight");
-    EXPECT(s_layouts == 2 && (s_tiles[0].fill != NULL) == bars, "and back again");
     press_text("Done");
+    EXPECT(!settings_open(), "Done still closes them");
     ui_panel_set_layout(UI_LAYOUT_COUNT);
-    EXPECT((s_tiles[0].fill != NULL) == bars, "an unknown stored layout is ignored");
+    EXPECT(layout_shown() == first, "an unknown stored layout is ignored");
+}
+
+/* The glass button slides over and then rests, so that LVGL can go idle */
+static void test_glass_button(void)
+{
+    reset();
+    if (!has_dial()) return;
+    int off = lv_obj_get_x(s_tiles[1].icon_label);
+    press_tile(1, 60);
+    run_ms(UI_GLASS_SLIDE_MS + 100);
+    lv_area_t button, name;
+    lv_obj_get_coords(s_tiles[1].icon_label, &button);
+    lv_obj_get_coords(s_tiles[1].name_label, &name);
+    EXPECT(lv_obj_get_x(s_tiles[1].icon_label) > off + 50, "ON moves the button to the right");
+    EXPECT(name.x2 < button.x1, "the name does not run under the button");
+    EXPECT(lv_anim_count_running() == 0, "the slide ends");
+    press_tile(1, 60);
+    run_ms(UI_GLASS_SLIDE_MS + 100);
+    lv_obj_get_coords(s_tiles[1].icon_label, &button);
+    lv_obj_get_coords(s_tiles[1].name_label, &name);
+    EXPECT(lv_obj_get_x(s_tiles[1].icon_label) == off, "OFF moves it back");
+    EXPECT(name.x1 > button.x2, "the name is on the free side again");
 }
 
 /* The fill must reach the level but never get shorter than the round icon */
@@ -426,10 +502,11 @@ static void test_no_leak(void)
     lv_mem_monitor_t before, after;
     ui_panel_set_night_mode(true);
     ui_panel_set_night_mode(false);
+    ui_panel_set_layout(UI_LAYOUT_GLASS);
     run_ms(200);
     lv_mem_monitor(&before);
-    for (int i = 0; i < 20; i++) {
-        ui_panel_set_layout(i & 1 ? UI_LAYOUT_DAYLIGHT : UI_LAYOUT_SLIDE);
+    for (int i = 0; i < 24; i++) {
+        ui_panel_set_layout((uint8_t)(i % UI_LAYOUT_COUNT));
         ui_panel_set_night_mode(!(i & 1));
         ui_panel_show_settings();
         run_ms(100);
@@ -516,6 +593,7 @@ int main(void)
         test_settings_open_and_close();
         test_switch_layout();
         test_slide_fill();
+        test_glass_button();
     }
     test_no_leak();
 
