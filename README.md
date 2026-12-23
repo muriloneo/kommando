@@ -3,7 +3,7 @@
 An open-source Zigbee touch panel for Home Assistant, by Styr Lab. Six tiles on a 1.9" screen,
 running on an ESP32-C6 and connected through Zigbee2MQTT. No Wi-Fi and no cloud.
 
-![Four panel screens: Daylight layout, Slide layout, dimmer and settings](assets/images/kommando-screens.png)
+![The three layouts: Daylight, Slide and Glass](assets/images/kommando-screens.png)
 
 > [!NOTE]
 > The screens above come from the simulator. The new design and the current pin map compile and
@@ -15,12 +15,10 @@ running on an ESP32-C6 and connected through Zigbee2MQTT. No Wi-Fi and no cloud.
 
 - **Six tiles**, each with its own name, icon and Home Assistant entity: light, switch, fan or cover.
 - **Stays in sync both ways.** Tap a tile and the entity changes; change the entity and the tile follows.
-- **Dims lights.** Hold a dimmable tile to open a large slider.
-- **Two layouts**, chosen on the panel: *Daylight* shows cards, *Slide* shows bars filled to each light's brightness.
+- **Dims lights.** Hold a dimmable tile to open a large slider or dial.
+- **Three layouts**, chosen on the panel: *Daylight*, *Slide* and *Glass*.
 - **Night mode** with dark colours and its own brightness.
 - **Configured from Home Assistant** with a blueprint, so there is nothing to edit in the firmware.
-
-<img src="assets/images/kommando-night.png" alt="Both layouts in night mode" width="390">
 
 ## Hardware
 
@@ -111,6 +109,8 @@ Create an automation from it and set:
 - **Panel MQTT Topic:** `zigbee2mqtt/` followed by the panel's name in Zigbee2MQTT.
 - **Each tile:** its icon, name and entity.
 
+The other options are listed under [Blueprint options](#blueprint-options).
+
 Tap a tile to check that the entity changes, then change the entity in Home Assistant and watch the tile.
 
 ## Using the panel
@@ -121,22 +121,65 @@ Tap a tile to check that the entity changes, then change the entity in Home Assi
 | Dim a light | Hold its tile, then drag |
 | Change the screen brightness | Tap the top bar |
 | Open settings and pick a layout | Hold the top bar, or swipe up from the bottom edge |
-| Pair again | Hold the button for 5 seconds, then release |
-| Factory reset the Zigbee connection | Hold the button for 10 seconds, then release |
+| Close settings | Tap Done, or swipe down |
 
-By default the screen dims after 30 seconds and turns off after 5 minutes. When it is only dimmed, the
-first tap wakes it without switching anything.
+The dimmer closes by itself after 3.5 seconds without a touch, and settings after 20 seconds.
 
-These settings are available in Zigbee2MQTT and through the blueprint:
+![Dimmer slider, Glass dial and the settings screen](assets/images/kommando-controls.png)
 
-| Setting | Meaning |
+### Layouts
+
+| Layout | Home screen | Dimmer |
+|---|---|---|
+| **Daylight** | Six cards, blue when on | Slider |
+| **Slide** | Six bars, filled to each light's brightness | Slider |
+| **Glass** | Six cream switches with a sliding button | Round dial |
+
+The panel remembers your choice after a restart. Each layout has its own night colours:
+
+![The three layouts in night mode](assets/images/kommando-night.png)
+
+### Panel settings
+
+Change these in Zigbee2MQTT. The panel remembers them.
+
+| Setting | Meaning | Default |
+|---|---|---|
+| `backlight` | Screen brightness, 0-255 | 255 |
+| `screen_timeout` | Seconds until the screen dims, 0 = never | 30 |
+| `dim_level` | Brightness while dimmed, 0-255 | 10 |
+| `sleep_timeout` | Seconds until the screen turns off, 0 = never | 300 |
+| `night_mode` | Dark colours and night brightness | Off |
+| `night_brightness` | Brightness in night mode, 0-255 | 5 |
+| `deep_sleep` | No effect on the current board: its touch pin cannot wake the chip, so only the screen turns off | Off |
+
+When the screen is only dimmed, the first tap wakes it without switching anything.
+
+### Blueprint options
+
+| Option | Meaning |
 |---|---|
-| `backlight` | Screen brightness, 0-255 |
-| `screen_timeout` | Seconds until the screen dims, 0 = never |
-| `dim_level` | Brightness while dimmed, 0-255 |
-| `night_mode`, `night_brightness` | Dark colours and their brightness, 0-255 |
-| `sleep_timeout` | Seconds until the screen turns off, 0 = never |
-| `deep_sleep` | No effect on the current board: its touch pin cannot wake the chip, so only the screen turns off |
+| ESP32 Panel Device | Links the automation to the panel's device page |
+| Panel MQTT Topic | `zigbee2mqtt/` followed by the panel's name |
+| State debounce | Wait before a change is sent to the panel, 0-2000 ms, 300 by default |
+| Helper entities | Optional: one entity for each panel setting above, kept in sync with the panel |
+| Tile 0-5: Icon | One of the icons below |
+| Tile 0-5: Name | Up to 31 characters; long names end in dots |
+| Tile 0-5: Entity | A light, switch, fan or cover. Lights can be dimmed. Leave it empty to skip the tile |
+
+**Icons:** Bulb, Lamp, LED strip, Kitchen, Sofa, Bed, Door, TV, Fan, Plug, Wi-Fi, Home, Power, Bell, Up, Down, OK,
+Close and Audio.
+
+### Button and LED
+
+| Press | Result |
+|---|---|
+| Short press | Changes the LED's breathing speed, or switches a steady LED on and off |
+| Hold for about 1 second | Switches the LED between breathing and steady |
+| Hold for 5 seconds | Pairs again |
+| Hold for 10 seconds | Factory resets the Zigbee connection |
+
+The action happens when you release the button. The LED blinks white while the panel is pairing.
 
 ## Development
 
