@@ -40,9 +40,27 @@ void ui_panel_init(const ui_platform_cbs_t *cbs);
  */
 void ui_panel_build(lv_display_t *disp);
 
+/** Home screen layouts the user can pick in the settings. Stored: keep the values. */
+typedef enum {
+    UI_LAYOUT_DAYLIGHT = 0,     /* 2 x 3 cards                       */
+    UI_LAYOUT_SLIDE    = 1,     /* 6 bars filled to their brightness */
+    UI_LAYOUT_COUNT
+} ui_layout_t;
+
 /**
- * Switch the panel between normal and night-mode colour scheme.
- * Night mode dims tile "on" colour to reduce glare.
+ * Pick the home screen layout. Before ui_panel_build() it only sets the choice;
+ * afterwards it redraws, and needs the LVGL port lock. Unknown values are ignored.
+ */
+void ui_panel_set_layout(uint8_t layout);
+
+/**
+ * Open the settings screen, as holding the header or swiping up from the
+ * bottom does. Must be called while holding the LVGL port lock.
+ */
+void ui_panel_show_settings(void);
+
+/**
+ * Switch the panel between the light and the dark night-mode colours.
  * Must be called while holding the LVGL port lock.
  *
  * @param night_on  true = enable night colour scheme.
@@ -53,15 +71,6 @@ void ui_panel_set_night_mode(bool night_on);
  * Show dimmer overlay for a tile (opened on long-press).
  */
 void ui_panel_show_dimmer(int tile_id, const char *name, uint8_t level);
-
-/**
- * Update dimmer badge visibility on a tile.
- * Called when tile.dimmable state changes (from HA D: command).
- *
- * @param tile_id   Tile index (0-5)
- * @param dimmable  true = show orange dot, false = hide
- */
-void ui_panel_update_dimmer_badge(int tile_id, bool dimmable);
 
 /**
  * Hide dimmer overlay.
@@ -77,23 +86,22 @@ void ui_panel_hide_dimmer(void);
 void ui_panel_set_connection_overlay(bool connected, const char *status_text);
 
 /**
- * Return the current "tile on" background colour.
- * Accounts for whether night mode is active.
- * Used by commands.c when applying an S: state-change command.
+ * Repaint one tile from s_tiles[]: colours, icon, name, state line and level.
+ * Call it after changing a tile's fields, while holding the LVGL port lock.
  */
-lv_color_t ui_panel_get_on_color(void);
+void ui_panel_refresh_tile(int tile_id);
 
 /**
  * Apply a complete tile configuration and paint its visual state.
  *
  * Single entry point for setting a tile's state from the simulator,
  * Zigbee commands, or NVS reload.  Updates ui_tile_t fields AND
- * repaints LVGL objects (bg colour, name label, dimmer badge).
+ * repaints the tile.
  *
  * @param tile_id    Tile index (0–5)
  * @param configured  false = show as empty/unconfigured placeholder
  * @param name       Display name (ignored when configured=false)
- * @param dimmable   true = show orange dimmer badge
+ * @param dimmable   true = holding the tile opens the dimmer
  * @param state      true = ON colour, false = OFF colour
  * @param level      Current dimmer level (0–100, informational)
  */

@@ -81,4 +81,9 @@ typedef struct {
      */
     void (*on_brightness_report)(uint8_t level_pct);
 
+    /* ---- Settings ------------------------------------------------------- */
+
+    /** The user picked another layout (ui_layout_t) — store it. */
+    void (*on_layout_change)(uint8_t layout);
+
 } ui_platform_cbs_t;

@@ -65,6 +65,11 @@ static void impl_brightness_report(uint8_t pct)
     zb_report_backlight_level_async((uint8_t)((pct * 255) / 100));
 }
 
+static void impl_layout_change(uint8_t layout)
+{
+    save_setting_u8(NVS_KEY_UI_LAYOUT, layout);
+}
+
 static const ui_platform_cbs_t s_ui_cbs = {
     .is_screen_active      = impl_is_screen_active,
     .is_screen_hw_sleeping = impl_is_screen_hw_sleeping,
@@ -75,6 +80,7 @@ static const ui_platform_cbs_t s_ui_cbs = {
     .get_backlight_pct     = impl_get_backlight_pct,
     .on_brightness_apply   = impl_brightness_apply,
     .on_brightness_report  = impl_brightness_report,
+    .on_layout_change      = impl_layout_change,
 };
 
 /* ---- LCD + UI Task ---- */

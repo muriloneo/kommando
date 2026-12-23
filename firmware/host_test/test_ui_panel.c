@@ -31,6 +31,7 @@ static int  s_taps, s_last_tap_id, s_holds, s_last_hold_level;
 static int  s_dims, s_last_dim_id, s_last_dim_level;
 static int  s_applies, s_reports, s_last_report;
 static bool s_last_tap_state;
+static int  s_layouts, s_last_layout;
 
 static bool cb_active(void)   { return s_active; }
 static bool cb_sleeping(void) { return s_hw_sleeping; }
@@ -42,6 +43,8 @@ static int  cb_get_bl(void)               { return 60; }
 static void cb_bl_apply(uint8_t pct)      { (void)pct; s_applies++; }
 static void cb_bl_report(uint8_t pct)     { s_reports++; s_last_report = pct; }
 
+static void cb_layout(uint8_t layout)     { s_layouts++; s_last_layout = layout; }
+
 static const ui_platform_cbs_t s_cbs = {
     .is_screen_active      = cb_active,
     .is_screen_hw_sleeping = cb_sleeping,
@@ -52,6 +55,7 @@ static const ui_platform_cbs_t s_cbs = {
     .get_backlight_pct     = cb_get_bl,
     .on_brightness_apply   = cb_bl_apply,
     .on_brightness_report  = cb_bl_report,
+    .on_layout_change      = cb_layout,
 };
 
 /* ---------- Fake time, display and pointer ---------- */
@@ -92,6 +96,18 @@ static void press_at(int x, int y, uint32_t ms)
     run_ms(100);
 }
 
+static void swipe(int x0, int y0, int x1, int y1, uint32_t ms)
+{
+    s_pressed = true;
+    for (uint32_t t = 0; t <= ms; t += 5) {
+        s_point.x = x0 + (x1 - x0) * (int)t / (int)ms;
+        s_point.y = y0 + (y1 - y0) * (int)t / (int)ms;
+        run_ms(5);
+    }
+    s_pressed = false;
+    run_ms(100);
+}
+
 static void press_tile(int id, uint32_t ms)
 {
     lv_area_t a;
@@ -111,15 +127,45 @@ static lv_obj_t *find_class(lv_obj_t *root, const lv_obj_class_t *cls)
     return NULL;
 }
 
+static lv_obj_t *find_text(lv_obj_t *root, const char *text)
+{
+    if (lv_obj_check_type(root, &lv_label_class) &&
+        strcmp(lv_label_get_text(root), text) == 0) return root;
+    for (uint32_t i = 0; i < lv_obj_get_child_count(root); i++) {
+        lv_obj_t *hit = find_text(lv_obj_get_child(root, (int32_t)i), text);
+        if (hit) return hit;
+    }
+    return NULL;
+}
+
 static lv_obj_t *slider(void)      { return find_class(lv_screen_active(), &lv_slider_class); }
 static bool dimmer_open(void)      { return lv_obj_is_visible(slider()); }
 static bool connecting_shown(void)
 {
-    return lv_obj_is_visible(find_class(lv_screen_active(), &lv_spinner_class));
+    return lv_obj_is_visible(find_text(lv_screen_active(), "Styr Lab"));
 }
-static bool bg_is(int id, lv_color_t c)
+static bool settings_open(void)
 {
-    return lv_color_eq(lv_obj_get_style_bg_color(s_tiles[id].tile, LV_PART_MAIN), c);
+    lv_obj_t *title = find_text(lv_screen_active(), "Settings");
+    return title && lv_obj_is_visible(title);
+}
+static void press_text(const char *text)
+{
+    lv_area_t a;
+    lv_obj_get_coords(find_text(lv_screen_active(), text), &a);
+    press_at((a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2, 60);
+}
+
+/* Each layout shows ON in its own way */
+static bool painted(int id, bool on, bool night)
+{
+    const ui_palette_t *p = ui_theme_palette(night);
+    if (s_tiles[id].fill) {
+        return lv_obj_has_flag(s_tiles[id].fill, LV_OBJ_FLAG_HIDDEN) == !on &&
+               lv_color_eq(lv_obj_get_style_bg_color(s_tiles[id].fill, LV_PART_MAIN), p->bar_fill);
+    }
+    return lv_color_eq(lv_obj_get_style_bg_color(s_tiles[id].tile, LV_PART_MAIN),
+                       on ? p->accent : p->card);
 }
 
 /* Tile 0 dimmable at 40 %, tile 1 plain, both off, screen on, no overlay. */
@@ -135,7 +181,7 @@ static void reset(void)
     s_active = true;
     s_hw_sleeping = false;
     run_ms(200);
-    s_taps = s_holds = s_dims = s_applies = s_reports = 0;
+    s_taps = s_holds = s_dims = s_applies = s_reports = s_layouts = 0;
 }
 
 /* ---------- Tests ---------- */
@@ -149,7 +195,7 @@ static void test_connection_overlay(void)
     EXPECT(!connecting_shown(), "overlay hides once connected");
     ui_panel_set_connection_overlay(false, "Lost");
     EXPECT(connecting_shown(), "overlay comes back on disconnect");
-    EXPECT(lv_anim_count_running() > 0, "spinner turns again on disconnect");
+    EXPECT(lv_anim_count_running() > 0, "loader runs again on disconnect");
 }
 
 /* With nothing to draw, LVGL must have no timer due: the LVGL task then sleeps. */
@@ -157,7 +203,7 @@ static void test_idle_when_nothing_happens(void)
 {
     reset();
     run_ms(1000);
-    EXPECT(lv_anim_count_running() == 0, "hidden spinner does not keep animating");
+    EXPECT(lv_anim_count_running() == 0, "hidden loader does not keep animating");
 
     press_tile(0, TILE_LONG_PRESS_MS + 200);
     EXPECT(dimmer_open(), "dimmer opens");
@@ -189,11 +235,11 @@ static void test_tap(void)
     for (int i = 0; i < MAX_TILES; i++) {
         press_tile(i, 60);
         EXPECT(s_taps == i + 1 && s_last_tap_id == i && s_last_tap_state, "tap reports ON");
-        EXPECT(bg_is(i, lv_color_make(COLOR_TILE_ON)), "tapped tile is painted ON");
+        EXPECT(painted(i, true, false), "tapped tile is painted ON");
     }
     press_tile(2, 60);
     EXPECT(s_last_tap_id == 2 && !s_last_tap_state, "second tap reports OFF");
-    EXPECT(bg_is(2, lv_color_make(COLOR_TILE_OFF)), "tile is painted OFF again");
+    EXPECT(painted(2, false, false), "tile is painted OFF again");
 }
 
 static void test_long_press_opens_dimmer(void)
@@ -276,15 +322,124 @@ static void test_header_brightness(void)
     EXPECT(s_active && !dimmer_open(), "header tap on a dimmed screen only wakes");
 }
 
-static void test_dimmable_badge(void)
+static void test_dimmer_drag(void)
 {
     reset();
-    lv_obj_t *b = s_tiles[0].dimmer_badge;
-    EXPECT(lv_obj_is_visible(b), "badge is shown on a dimmable tile");
-    EXPECT(lv_obj_get_style_opa(b, LV_PART_MAIN) == LV_OPA_COVER, "badge is opaque");
-    EXPECT(!lv_obj_is_visible(s_tiles[1].dimmer_badge), "no badge on a plain tile");
-    ui_panel_update_dimmer_badge(0, false);
-    EXPECT(!lv_obj_is_visible(b), "badge hides when dimming is removed");
+    ui_panel_show_dimmer(0, "Tile", 40);
+    run_ms(50);
+    lv_area_t a;
+    lv_obj_get_coords(slider(), &a);
+    int x = (a.x1 + a.x2) / 2;
+    swipe(x, a.y1 + 60, x, a.y1 - 8, 150);
+    EXPECT(s_last_dim_level == 100, "dragging to the top gives 100 %");
+    EXPECT(dimmer_open() && !settings_open(), "dragging up in the dimmer is not a swipe");
+    swipe(x, a.y1 + 20, x, a.y2, 150);
+    EXPECT(s_last_dim_level == 0 && lv_slider_get_value(slider()) == 0, "dragging to the bottom stops at 0 %");
+    ui_panel_hide_dimmer();
+}
+
+static void test_settings_open_and_close(void)
+{
+    reset();
+    press_at(LCD_H_RES - 20, HEADER_HEIGHT_PX / 2, TILE_LONG_PRESS_MS + 100);
+    EXPECT(settings_open(), "holding the header opens the settings");
+    EXPECT(!dimmer_open(), "holding the header does not open the brightness");
+    press_text("Done");
+    EXPECT(!settings_open(), "Done closes the settings");
+
+    swipe(60, LCD_V_RES - 10, 60, LCD_V_RES - 130, 150);
+    EXPECT(settings_open(), "swiping up from the bottom opens the settings");
+    EXPECT(s_taps == 0 && s_holds == 0, "the swipe does not touch the tile under it");
+    swipe(60, 100, 60, 230, 150);
+    EXPECT(!settings_open(), "swiping down closes them");
+    EXPECT(s_layouts == 0, "none of this picked a layout");
+
+    swipe(60, 160, 60, 50, 150);
+    EXPECT(!settings_open(), "a swipe from the middle is ignored");
+    swipe(60, LCD_V_RES - 10, 60, LCD_V_RES - 50, TILE_LONG_PRESS_MS + 100);
+    EXPECT(s_holds == 0 && !dimmer_open(), "a slow drag is not a hold");
+
+    reset();
+    s_active = false;
+    swipe(60, LCD_V_RES - 10, 60, LCD_V_RES - 130, 150);
+    EXPECT(s_active && !settings_open() && s_taps == 0, "a swipe on a dimmed screen only wakes");
+
+    reset();
+    ui_panel_show_settings();
+    run_ms(SETTINGS_IDLE_TIMEOUT_MS + 500);
+    EXPECT(!settings_open(), "settings close when idle");
+    ui_panel_show_settings();
+    ui_panel_set_connection_overlay(false, NULL);
+    run_ms(50);
+    EXPECT(!settings_open() && connecting_shown(), "losing the network closes the settings");
+}
+
+static void test_switch_layout(void)
+{
+    reset();
+    ui_panel_apply_tile(0, true, "Ceiling", true, true, 50);
+    s_tiles[0].icon = UI_ICON_LAMP;
+    ui_panel_refresh_tile(0);
+    bool bars = s_tiles[0].fill != NULL;
+
+    ui_panel_show_settings();
+    run_ms(50);
+    press_text(bars ? "Daylight" : "Slide");
+    EXPECT(s_layouts == 1 && s_last_layout == (bars ? UI_LAYOUT_DAYLIGHT : UI_LAYOUT_SLIDE), "the choice is reported once");
+    EXPECT((s_tiles[0].fill != NULL) == !bars, "the tiles are rebuilt in the other layout");
+    EXPECT(painted(0, true, false), "the tile is still ON");
+    EXPECT(strcmp(lv_label_get_text(s_tiles[0].name_label), "Ceiling") == 0, "the name survives");
+    EXPECT(strcmp(lv_label_get_text(s_tiles[0].icon_label), UI_ICON_LAMP) == 0, "the icon survives");
+    EXPECT(strcmp(lv_label_get_text(s_tiles[0].state_label), "50%") == 0, "the level survives");
+    press_text(bars ? "Daylight" : "Slide");
+    EXPECT(s_layouts == 1, "picking the current layout does nothing");
+
+    ui_panel_set_night_mode(true);
+    run_ms(50);
+    EXPECT(settings_open(), "night mode keeps the settings open");
+    ui_panel_set_night_mode(false);
+    run_ms(50);
+    press_text(bars ? "Slide" : "Daylight");
+    EXPECT(s_layouts == 2 && (s_tiles[0].fill != NULL) == bars, "and back again");
+    press_text("Done");
+    ui_panel_set_layout(UI_LAYOUT_COUNT);
+    EXPECT((s_tiles[0].fill != NULL) == bars, "an unknown stored layout is ignored");
+}
+
+/* The fill must reach the level but never get shorter than the round icon */
+static void test_slide_fill(void)
+{
+    reset();
+    if (!s_tiles[0].fill) return;
+    ui_panel_apply_tile(0, true, "Tile", true, true, 100);
+    run_ms(50);
+    EXPECT(lv_obj_get_width(s_tiles[0].fill) == UI_BAR_W, "100 % fills the bar");
+    ui_panel_apply_tile(0, true, "Tile", true, true, 1);
+    run_ms(50);
+    EXPECT(lv_obj_get_width(s_tiles[0].fill) >= UI_BAR_H, "1 % still covers the icon");
+}
+
+/* Rebuilding must give back everything it used: the device has a 64 KB heap */
+static void test_no_leak(void)
+{
+    reset();
+    lv_mem_monitor_t before, after;
+    ui_panel_set_night_mode(true);
+    ui_panel_set_night_mode(false);
+    run_ms(200);
+    lv_mem_monitor(&before);
+    for (int i = 0; i < 20; i++) {
+        ui_panel_set_layout(i & 1 ? UI_LAYOUT_DAYLIGHT : UI_LAYOUT_SLIDE);
+        ui_panel_set_night_mode(!(i & 1));
+        ui_panel_show_settings();
+        run_ms(100);
+        press_text("Done");
+    }
+    run_ms(200);
+    lv_mem_monitor(&after);
+    printf("   LVGL heap: %u bytes used, %u at most (64-bit build)\n",
+           (unsigned)(after.total_size - after.free_size), (unsigned)after.max_used);
+    EXPECT(after.free_size + 512 >= before.free_size, "switching layouts does not leak");
 }
 
 static void test_night_mode(void)
@@ -292,10 +447,20 @@ static void test_night_mode(void)
     reset();
     ui_panel_apply_tile(1, true, "Lamp", false, true, 0);
     ui_panel_set_night_mode(true);
-    EXPECT(bg_is(1, lv_color_make(COLOR_TILE_ON_NIGHT)), "ON tile is repainted for night");
-    EXPECT(bg_is(2, lv_color_make(COLOR_TILE_OFF)), "OFF tile is unchanged");
+    EXPECT(painted(1, true, true), "ON tile is repainted for night");
+    EXPECT(painted(2, false, true), "OFF tile is repainted too");
     ui_panel_set_night_mode(false);
-    EXPECT(bg_is(1, lv_color_make(COLOR_TILE_ON)), "day colour comes back");
+    EXPECT(painted(1, true, false), "day colour comes back");
+}
+
+static void test_state_line(void)
+{
+    reset();
+    EXPECT(strcmp(lv_label_get_text(s_tiles[1].state_label), "Off") == 0, "OFF tile reads Off");
+    press_tile(1, 60);
+    EXPECT(strcmp(lv_label_get_text(s_tiles[1].state_label), "On") == 0, "ON tile reads On");
+    press_tile(0, 60);
+    EXPECT(strcmp(lv_label_get_text(s_tiles[0].state_label), "40%") == 0, "dimmable tile reads its level");
 }
 
 static void test_apply_tile_limits(void)
@@ -333,17 +498,26 @@ int main(void)
     run_ms(100);
 
     test_connection_overlay();
-    test_idle_when_nothing_happens();
-    test_layout();
-    test_tap();
-    test_long_press_opens_dimmer();
-    test_long_press_ignored_when_not_dimmable();
-    test_wake_does_not_toggle();
-    test_dimmer_slider_and_idle_close();
-    test_header_brightness();
-    test_dimmable_badge();
-    test_night_mode();
-    test_apply_tile_limits();
+    for (int layout = 0; layout < UI_LAYOUT_COUNT; layout++) {
+        printf("-- layout %d\n", layout);
+        ui_panel_set_layout((uint8_t)layout);
+        test_idle_when_nothing_happens();
+        test_layout();
+        test_tap();
+        test_long_press_opens_dimmer();
+        test_long_press_ignored_when_not_dimmable();
+        test_wake_does_not_toggle();
+        test_dimmer_slider_and_idle_close();
+        test_dimmer_drag();
+        test_header_brightness();
+        test_night_mode();
+        test_state_line();
+        test_apply_tile_limits();
+        test_settings_open_and_close();
+        test_switch_layout();
+        test_slide_fill();
+    }
+    test_no_leak();
 
     printf("%d/%d assertions passed\n", g_total - g_failures, g_total);
     return g_failures == 0 ? 0 : 1;

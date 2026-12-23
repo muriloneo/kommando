@@ -35,7 +35,8 @@ typedef struct {
     lv_obj_t  *icon_label;                /* LVGL label — icon glyph               */
     lv_obj_t  *name_label;                /* LVGL label — friendly name            */
     lv_obj_t  *state_label;               /* LVGL label — "ON" / "OFF" / ""        */
-    lv_obj_t  *dimmer_badge;              /* Small dot: dimmable capability badge  */
+    lv_obj_t  *fill;                      /* Slide layout: level fill, else NULL   */
+    const char *icon;                     /* UI_ICON_* glyph, NULL = power         */
     bool       state;                     /* Current logical ON/OFF state          */
     bool       configured;                /* True once HA sent a C: command        */
     bool       dimmable;                  /* True if tile supports dimming         */

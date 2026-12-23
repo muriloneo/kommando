@@ -39,42 +39,51 @@ static const char *TAG = "commands";
 /* ---- Duplicate detection cache (pure-C, host-tested) ---- */
 static cmd_dedupe_cache_t s_dedupe_cache;
 
-/* ---- Icon string → LVGL symbol lookup table ---- */
+/* ---- Icon string → glyph lookup table ---- */
 typedef struct {
     const char *name;    /* String sent in the C: command */
-    const char *symbol;  /* LVGL symbol UTF-8 string      */
+    const char *symbol;  /* Glyph in ui_font_icons        */
 } icon_entry_t;
 
 /*
- * To add new icons: append a row here and add the matching option to the
- * blueprint's tile_N_icon selector.  No other code changes needed.
+ * To add new icons: see tools/ui_fonts/ui_fonts.c. The names are part of the
+ * C: command, so keep them in sync with the blueprint's tile_N_icon selector.
  */
 static const icon_entry_t ICON_TABLE[] = {
-    { "bulb",  LV_SYMBOL_CHARGE  },
-    { "wifi",  LV_SYMBOL_WIFI    },
-    { "home",  LV_SYMBOL_HOME    },
-    { "power", LV_SYMBOL_POWER   },
-    { "bell",  LV_SYMBOL_BELL    },
-    { "up",    LV_SYMBOL_UP      },
-    { "down",  LV_SYMBOL_DOWN    },
-    { "ok",    LV_SYMBOL_OK      },
-    { "close", LV_SYMBOL_CLOSE   },
-    { "audio", LV_SYMBOL_AUDIO   },
+    { "bulb",    UI_ICON_BULB    },
+    { "lamp",    UI_ICON_LAMP    },
+    { "strip",   UI_ICON_STRIP   },
+    { "kitchen", UI_ICON_KITCHEN },
+    { "sofa",    UI_ICON_SOFA    },
+    { "bed",     UI_ICON_BED     },
+    { "door",    UI_ICON_DOOR    },
+    { "tv",      UI_ICON_TV      },
+    { "fan",     UI_ICON_FAN     },
+    { "plug",    UI_ICON_PLUG    },
+    { "wifi",    UI_ICON_WIFI    },
+    { "home",    UI_ICON_HOME    },
+    { "power",   UI_ICON_POWER   },
+    { "bell",    UI_ICON_BELL    },
+    { "up",      UI_ICON_UP      },
+    { "down",    UI_ICON_DOWN    },
+    { "ok",      UI_ICON_OK      },
+    { "close",   UI_ICON_CLOSE   },
+    { "audio",   UI_ICON_AUDIO   },
 };
 static const int ICON_TABLE_SIZE = sizeof(ICON_TABLE) / sizeof(ICON_TABLE[0]);
 
 static const char *resolve_icon(const char *icon_str)
 {
-    if (!icon_str) return LV_SYMBOL_POWER;
+    if (!icon_str) return UI_ICON_POWER;
     for (int i = 0; i < ICON_TABLE_SIZE; i++) {
         if (strcmp(icon_str, ICON_TABLE[i].name) == 0) {
             return ICON_TABLE[i].symbol;
         }
     }
     if (strstr(icon_str, "mdi:") == icon_str) {
-        return LV_SYMBOL_POWER; /* Generic fallback for MDI-style names */
+        return UI_ICON_POWER; /* Generic fallback for MDI-style names */
     }
-    return LV_SYMBOL_POWER; /* Fallback                                   */
+    return UI_ICON_POWER; /* Fallback                                   */
 }
 
 /* ============================================================
@@ -84,33 +93,19 @@ static const char *resolve_icon(const char *icon_str)
 static esp_err_t apply_configure(const parsed_cmd_t *p)
 {
     const int id = p->tile_id;
-    const char *symbol = resolve_icon(p->icon);
     bool was_configured = s_tiles[id].configured;
-    bool keep_state     = s_tiles[id].state;
-
-    /* Update LVGL objects only when LVGL is ready */
-    if (s_tiles[id].tile != NULL && g_lvgl_ready && lvgl_port_lock(0)) {
-        lv_label_set_text(s_tiles[id].icon_label, symbol);
-        lv_label_set_text(s_tiles[id].name_label, p->name);
-        lv_obj_set_style_text_color(s_tiles[id].icon_label, lv_color_white(), LV_PART_MAIN);
-        lv_obj_set_style_text_color(s_tiles[id].name_label, lv_color_white(), LV_PART_MAIN);
-        lv_color_t on_color = ui_panel_get_on_color();
-        lv_obj_set_style_bg_color(s_tiles[id].tile,
-            keep_state ? on_color : lv_color_make(COLOR_TILE_OFF),
-            LV_PART_MAIN);
-        display_ui_unlock();
-    }
 
     s_tiles[id].configured           = true;
+    s_tiles[id].icon                 = resolve_icon(p->icon);
     s_tiles[id].dimmable             = false;
     s_tiles[id].level                = 0;
     s_tiles[id].suppress_next_click  = false;
     strncpy(s_tiles[id].name, p->name, TILE_NAME_MAX_LEN - 1);
     s_tiles[id].name[TILE_NAME_MAX_LEN - 1] = '\0';
 
-    /* Clear dimmer badge on reconfigure */
+    /* Update LVGL objects only when LVGL is ready */
     if (s_tiles[id].tile != NULL && g_lvgl_ready && lvgl_port_lock(0)) {
-        ui_panel_update_dimmer_badge(id, false);
+        ui_panel_refresh_tile(id);
         display_ui_unlock();
     }
 
@@ -135,10 +130,7 @@ static esp_err_t apply_set_state(const parsed_cmd_t *p)
     /* HA echoes every tap back: redraw only when the state really changed */
     if (old_state != p->state &&
         s_tiles[id].tile != NULL && g_lvgl_ready && lvgl_port_lock(0)) {
-        lv_color_t on_color = ui_panel_get_on_color();
-        lv_obj_set_style_bg_color(s_tiles[id].tile,
-            p->state ? on_color : lv_color_make(COLOR_TILE_OFF),
-            LV_PART_MAIN);
+        ui_panel_refresh_tile(id);
         display_ui_unlock();
     }
 
@@ -156,7 +148,7 @@ static esp_err_t apply_dimmer(const parsed_cmd_t *p)
     s_tiles[id].level    = p->level;
 
     if (s_tiles[id].tile != NULL && g_lvgl_ready && lvgl_port_lock(0)) {
-        ui_panel_update_dimmer_badge(id, s_tiles[id].dimmable);
+        ui_panel_refresh_tile(id);
         display_ui_unlock();
     }
 
@@ -277,6 +269,7 @@ void load_settings_from_nvs(void)
     if (nvs_get_u8(nvs,  NVS_KEY_NIGHT_BL,        &u8)  == ESP_OK) g_night_brightness   = u8;
     if (nvs_get_u8(nvs,  NVS_KEY_DEEP_SLEEP_EN,   &u8)  == ESP_OK) g_deep_sleep_enabled = (bool)u8;
     if (nvs_get_u16(nvs, NVS_KEY_SLEEP_TIMEOUT,   &u16) == ESP_OK) g_sleep_timeout_sec  = u16;
+    if (nvs_get_u8(nvs,  NVS_KEY_UI_LAYOUT,       &u8)  == ESP_OK) ui_panel_set_layout(u8);
 
     nvs_close(nvs);
     ESP_LOGI(TAG, "NVS: settings loaded (bl=%d, timeout=%ds, night=%d)",

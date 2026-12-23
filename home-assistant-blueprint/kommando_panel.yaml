@@ -93,6 +93,24 @@ blueprint:
           options:
             - label: Bulb
               value: bulb
+            - label: Lamp
+              value: lamp
+            - label: LED strip
+              value: strip
+            - label: Kitchen
+              value: kitchen
+            - label: Sofa
+              value: sofa
+            - label: Bed
+              value: bed
+            - label: Door
+              value: door
+            - label: TV
+              value: tv
+            - label: Fan
+              value: fan
+            - label: Plug
+              value: plug
             - label: Wi-Fi
               value: wifi
             - label: Home
@@ -136,6 +154,24 @@ blueprint:
           options:
             - label: Bulb
               value: bulb
+            - label: Lamp
+              value: lamp
+            - label: LED strip
+              value: strip
+            - label: Kitchen
+              value: kitchen
+            - label: Sofa
+              value: sofa
+            - label: Bed
+              value: bed
+            - label: Door
+              value: door
+            - label: TV
+              value: tv
+            - label: Fan
+              value: fan
+            - label: Plug
+              value: plug
             - label: Wi-Fi
               value: wifi
             - label: Home
@@ -179,6 +215,24 @@ blueprint:
           options:
             - label: Bulb
               value: bulb
+            - label: Lamp
+              value: lamp
+            - label: LED strip
+              value: strip
+            - label: Kitchen
+              value: kitchen
+            - label: Sofa
+              value: sofa
+            - label: Bed
+              value: bed
+            - label: Door
+              value: door
+            - label: TV
+              value: tv
+            - label: Fan
+              value: fan
+            - label: Plug
+              value: plug
             - label: Wi-Fi
               value: wifi
             - label: Home
@@ -222,6 +276,24 @@ blueprint:
           options:
             - label: Bulb
               value: bulb
+            - label: Lamp
+              value: lamp
+            - label: LED strip
+              value: strip
+            - label: Kitchen
+              value: kitchen
+            - label: Sofa
+              value: sofa
+            - label: Bed
+              value: bed
+            - label: Door
+              value: door
+            - label: TV
+              value: tv
+            - label: Fan
+              value: fan
+            - label: Plug
+              value: plug
             - label: Wi-Fi
               value: wifi
             - label: Home
@@ -265,6 +337,24 @@ blueprint:
           options:
             - label: Bulb
               value: bulb
+            - label: Lamp
+              value: lamp
+            - label: LED strip
+              value: strip
+            - label: Kitchen
+              value: kitchen
+            - label: Sofa
+              value: sofa
+            - label: Bed
+              value: bed
+            - label: Door
+              value: door
+            - label: TV
+              value: tv
+            - label: Fan
+              value: fan
+            - label: Plug
+              value: plug
             - label: Wi-Fi
               value: wifi
             - label: Home
@@ -308,6 +398,24 @@ blueprint:
           options:
             - label: Bulb
               value: bulb
+            - label: Lamp
+              value: lamp
+            - label: LED strip
+              value: strip
+            - label: Kitchen
+              value: kitchen
+            - label: Sofa
+              value: sofa
+            - label: Bed
+              value: bed
+            - label: Door
+              value: door
+            - label: TV
+              value: tv
+            - label: Fan
+              value: fan
+            - label: Plug
+              value: plug
             - label: Wi-Fi
               value: wifi
             - label: Home

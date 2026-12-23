@@ -92,6 +92,11 @@ static void sim_brightness_report(uint8_t pct)
     printf("[sim] brightness report (network) → %u%%\n", pct);
 }
 
+static void sim_layout_change(uint8_t layout)
+{
+    printf("[sim] layout → %u (saved on the device)\n", layout);
+}
+
 static const ui_platform_cbs_t s_sim_cbs = {
     .is_screen_active      = sim_is_screen_active,
     .is_screen_hw_sleeping = sim_is_hw_sleeping,
@@ -102,6 +107,7 @@ static const ui_platform_cbs_t s_sim_cbs = {
     .get_backlight_pct     = sim_get_backlight_pct,
     .on_brightness_apply   = sim_brightness_apply,
     .on_brightness_report  = sim_brightness_report,
+    .on_layout_change      = sim_layout_change,
 };
 
 /* ============================================================
@@ -111,14 +117,19 @@ static const ui_platform_cbs_t s_sim_cbs = {
 
 static void demo_configure_tiles(void)
 {
+    static const char *const icons[MAX_TILES] = {
+        UI_ICON_BULB, UI_ICON_LAMP, UI_ICON_STRIP, NULL, UI_ICON_KITCHEN, UI_ICON_DOOR,
+    };
+    for (int i = 0; i < MAX_TILES; i++) s_tiles[i].icon = icons[i];
+
     /* Tile 0: dimmable ceiling light */
     ui_panel_apply_tile(0, true,  "Ceiling",  true,  true,  75);
 
     /* Tile 1: simple on/off lamp */
-    ui_panel_apply_tile(1, true,  "Lamp",     false, false, 0);
+    ui_panel_apply_tile(1, true,  "Floor lamp", false, false, 0);
 
     /* Tile 2: dimmable strip */
-    ui_panel_apply_tile(2, true,  "Strip",    true,  true,  40);
+    ui_panel_apply_tile(2, true,  "LED strip", true,  true,  40);
 
     /* Tile 3: unconfigured (shows placeholder) */
     ui_panel_apply_tile(3, false, "Tile_3",   false, false, 0);
@@ -153,6 +164,10 @@ static void handle_key(int key)
             s_connected = !s_connected;
             ui_panel_set_connection_overlay(s_connected, s_connected ? NULL : "Connecting...");
             printf("[sim] connection → %s\n", s_connected ? "connected" : "connecting");
+            break;
+
+        case 's':
+            ui_panel_show_settings();
             break;
 
         case '0': case '1': case '2':
@@ -291,7 +306,7 @@ int main(int argc, char *argv[])
     ui_panel_set_connection_overlay(true, NULL);
 
     printf("[sim] Kommando UI Simulator running (%dx%d @ 2x zoom)\n", LCD_H_RES, LCD_V_RES);
-    printf("[sim] Keys: N=night  C=connection  0-5=toggle tile  +/-=brightness  Q/Esc=quit\n");
+    printf("[sim] Keys: N=night  C=connection  S=settings  0-5=toggle tile  +/-=brightness  Q/Esc=quit\n");
 
     /* --- Main event loop --- */
 #ifdef _WIN32
