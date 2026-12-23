@@ -16,7 +16,8 @@ running on an ESP32-C6 and connected through Zigbee2MQTT. No Wi-Fi and no cloud.
 - **Six tiles**, each with its own name, icon and Home Assistant entity: light, switch, fan or cover.
 - **Stays in sync both ways.** Tap a tile and the entity changes; change the entity and the tile follows.
 - **Dims lights.** Hold a dimmable tile to open a large slider.
-- **Two layouts**, chosen on the panel: *Daylight* shows cards, *Slide* shows bars filled to each light's brightness.
+- **Three layouts**, chosen on the panel: *Daylight* shows cards, *Slide* shows bars filled to each light's brightness,
+  and *Glass* has cream switches with sliding buttons and a round dimmer dial.
 - **Night mode** with dark colours and its own brightness.
 - **Configured from Home Assistant** with a blueprint, so there is nothing to edit in the firmware.
 

@@ -44,6 +44,7 @@ void ui_panel_build(lv_display_t *disp);
 typedef enum {
     UI_LAYOUT_DAYLIGHT = 0,     /* 2 x 3 cards                       */
     UI_LAYOUT_SLIDE    = 1,     /* 6 bars filled to their brightness */
+    UI_LAYOUT_GLASS    = 2,     /* 6 glass switches, own colours, dial */
     UI_LAYOUT_COUNT
 } ui_layout_t;
 

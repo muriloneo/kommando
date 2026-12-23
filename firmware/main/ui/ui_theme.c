@@ -51,9 +51,66 @@ static const ui_palette_t NIGHT = {
     .bar_icon_on  = LV_COLOR_MAKE(0xDC, 0xE6, 0xF6),
 };
 
-const ui_palette_t *ui_theme_palette(bool night)
+static const ui_palette_t GLASS_DAY = {
+    .bg           = LV_COLOR_MAKE(0xF7, 0xEF, 0xE7),
+    .card         = LV_COLOR_MAKE(0xF7, 0xEF, 0xE7),
+    .text         = LV_COLOR_MAKE(0x2A, 0x26, 0x21),
+    .muted        = LV_COLOR_MAKE(0x5E, 0x54, 0x4A),
+    .line         = LV_COLOR_MAKE(0xC9, 0xBE, 0xB0),
+    .accent       = LV_COLOR_MAKE(0xF0, 0x7A, 0x1C),
+    .on_text      = LV_COLOR_MAKE(0x2A, 0x26, 0x21),
+    .puck         = LV_COLOR_MAKE(0xD4, 0xCA, 0xBC),
+    .icon         = LV_COLOR_MAKE(0x75, 0x6A, 0x60),
+    .glass        = true,
+    .groove       = LV_COLOR_MAKE(0xC6, 0xBA, 0xAB),
+    .groove_end   = LV_COLOR_MAKE(0xDE, 0xD5, 0xC8),
+    .shine        = LV_COLOR_MAKE(0xFF, 0xFF, 0xFF),
+    .shine_end    = LV_COLOR_MAKE(0xE4, 0xDA, 0xCE),
+    .edge         = LV_COLOR_MAKE(0xFF, 0xFF, 0xFF),
+    .shadow       = LV_COLOR_MAKE(0x5B, 0x4A, 0x33),
+};
+
+static const ui_palette_t GLASS_NIGHT = {
+    .bg           = LV_COLOR_MAKE(0x18, 0x14, 0x10),
+    .card         = LV_COLOR_MAKE(0x18, 0x14, 0x10),
+    .text         = LV_COLOR_MAKE(0xDE, 0xD5, 0xC8),
+    .muted        = LV_COLOR_MAKE(0xA0, 0x94, 0x84),
+    .line         = LV_COLOR_MAKE(0x40, 0x38, 0x30),
+    .accent       = LV_COLOR_MAKE(0xE0, 0x72, 0x1C),
+    .on_text      = LV_COLOR_MAKE(0xDE, 0xD5, 0xC8),
+    .puck         = LV_COLOR_MAKE(0x0C, 0x0A, 0x08),
+    .icon         = LV_COLOR_MAKE(0xA0, 0x94, 0x84),
+    .glass        = true,
+    .groove       = LV_COLOR_MAKE(0x08, 0x06, 0x05),
+    .groove_end   = LV_COLOR_MAKE(0x29, 0x24, 0x20),
+    .shine        = LV_COLOR_MAKE(0x5C, 0x52, 0x46),
+    .shine_end    = LV_COLOR_MAKE(0x32, 0x2C, 0x26),
+    .edge         = LV_COLOR_MAKE(0x84, 0x76, 0x66),
+    .shadow       = LV_COLOR_MAKE(0x00, 0x00, 0x00),
+};
+
+const ui_palette_t *ui_theme_palette(bool glass, bool night)
 {
+    if (glass) return night ? &GLASS_NIGHT : &GLASS_DAY;
     return night ? &NIGHT : &DAY;
+}
+
+void ui_theme_gradient(lv_obj_t *o, lv_color_t top, lv_color_t bottom)
+{
+    lv_obj_set_style_bg_color(o, top, LV_PART_MAIN);
+    lv_obj_set_style_bg_grad_color(o, bottom, LV_PART_MAIN);
+    lv_obj_set_style_bg_grad_dir(o, LV_GRAD_DIR_VER, LV_PART_MAIN);
+}
+
+void ui_theme_raise(lv_obj_t *o, const ui_palette_t *pal, int shadow)
+{
+    ui_theme_gradient(o, pal->shine, pal->shine_end);
+    lv_obj_set_style_border_width(o, 1, LV_PART_MAIN);
+    lv_obj_set_style_border_color(o, pal->edge, LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(o, shadow, LV_PART_MAIN);
+    lv_obj_set_style_shadow_offset_y(o, shadow / 3, LV_PART_MAIN);
+    lv_obj_set_style_shadow_color(o, pal->shadow, LV_PART_MAIN);
+    lv_obj_set_style_shadow_opa(o, LV_OPA_50, LV_PART_MAIN);
 }
 
 lv_obj_t *ui_theme_box(lv_obj_t *parent, int x, int y, int w, int h,

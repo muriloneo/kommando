@@ -61,6 +61,24 @@
 #define UI_SLIDER_MIN_FILL     (2 * UI_SLIDER_RADIUS)   /* Fill height at 0 %  */
 #define UI_SLIDER_MIN_VALUE    (-100 * UI_SLIDER_MIN_FILL / (UI_SLIDER_H - UI_SLIDER_MIN_FILL))
 
+/* Glass layout: 6 grooves the size of the Slide bars, with a sliding button */
+#define UI_GLASS_THUMB_W       50
+#define UI_GLASS_THUMB_H       36
+#define UI_GLASS_PAD           3     /* Groove edge to button          */
+#define UI_GLASS_SLIDE_MS      200
+
+/* Glass dimmer: a dial with ticks around it */
+#define UI_DIAL_SIZE           160
+#define UI_DIAL_TICKS          21    /* One per 5 %                    */
+#define UI_DIAL_TICK_R         72    /* Inner end of a tick            */
+#define UI_DIAL_TICK_LEN       6
+#define UI_DIAL_ARC_PAD        13    /* Dial edge to the level arc     */
+#define UI_DIAL_ARC_W          6
+#define UI_DIAL_KNOB           108
+#define UI_DIAL_FACE           72    /* Hollow with the number         */
+#define UI_DIAL_DOT            7
+#define UI_DIAL_DOT_R          45
+
 /* Settings: a swipe up must start this close to the bottom edge */
 #define UI_SWIPE_ZONE_PX       110
 #define UI_HOLD_DRIFT_PX       20    /* A finger that moved more is not holding */

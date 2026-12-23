@@ -91,15 +91,16 @@ static inline void notify_screen_touch(void)
    WIDGET HANDLES
    ============================================================ */
 
-/* Everything is rebuilt when the colours change, s_home also with the layout */
+/* Everything is rebuilt when the colours or the layout change */
 static lv_obj_t *s_home            = NULL;
 static lv_obj_t *s_settings        = NULL;   /* exists only while open */
 static lv_obj_t *s_dimmer_overlay  = NULL;
 static lv_obj_t *s_dimmer_title    = NULL;
 static lv_obj_t *s_dimmer_value    = NULL;
-static lv_obj_t *s_dimmer_slider   = NULL;
-static lv_obj_t *s_dimmer_grip     = NULL;
-static lv_obj_t *s_dimmer_icon     = NULL;
+static lv_obj_t *s_dimmer_slider   = NULL;   /* an arc in the Glass layout */
+static lv_obj_t *s_dimmer_grip     = NULL;   /* Glass: the dot on the knob */
+static lv_obj_t *s_dimmer_icon     = NULL;   /* Glass: NULL                */
+static int       s_dial_value      = 0;      /* what the ticks show        */
 static lv_obj_t *s_conn_overlay    = NULL;
 static lv_obj_t *s_conn_label      = NULL;
 static lv_obj_t *s_loader_tiles[UI_MARK_TILES];
@@ -231,9 +232,69 @@ static void tile_event_cb(lv_event_t *e)
    OTHER EVENT CALLBACKS
    ============================================================ */
 
+/* A point on the dial for a value of 0-100: 270 degrees, open at the bottom */
+static lv_point_t dial_point(int value, int radius)
+{
+    int deg = 135 + 270 * value / 100;
+    return (lv_point_t){ (radius * lv_trigo_cos((int16_t)deg)) / LV_TRIGO_SIN_MAX,
+                         (radius * lv_trigo_sin((int16_t)deg)) / LV_TRIGO_SIN_MAX };
+}
+
+static lv_point_t dial_center(void)
+{
+    lv_area_t a;
+    lv_obj_get_coords(s_dimmer_slider, &a);
+    return (lv_point_t){ (a.x1 + a.x2 + 1) / 2, (a.y1 + a.y2 + 1) / 2 };
+}
+
+static int dial_ticks_lit(int value)
+{
+    return value ? value * (UI_DIAL_TICKS - 1) / 100 + 1 : 0;
+}
+
+static void dial_draw_cb(lv_event_t *e)
+{
+    lv_layer_t *layer = lv_event_get_layer(e);
+    lv_point_t c = dial_center();
+    lv_draw_line_dsc_t line;
+    lv_draw_line_dsc_init(&line);
+    line.width = 2;
+    for (int i = 0; i < UI_DIAL_TICKS; i++) {
+        int value = i * 100 / (UI_DIAL_TICKS - 1);
+        lv_point_t in  = dial_point(value, UI_DIAL_TICK_R);
+        lv_point_t out = dial_point(value, UI_DIAL_TICK_R + UI_DIAL_TICK_LEN);
+        line.color = i < dial_ticks_lit(s_dial_value) ? s_pal->accent : s_pal->line;
+        line.p1.x = c.x + in.x;   line.p1.y = c.y + in.y;
+        line.p2.x = c.x + out.x;  line.p2.y = c.y + out.y;
+        lv_draw_line(layer, &line);
+    }
+}
+
+static void dial_paint(int value)
+{
+    lv_label_set_text_fmt(s_dimmer_value, "%d", value);
+    lv_point_t p = dial_point(value, UI_DIAL_DOT_R);
+    lv_obj_align(s_dimmer_grip, LV_ALIGN_CENTER, p.x, p.y);
+
+    /* The arc redraws itself; of the ticks only those that changed */
+    int from = dial_ticks_lit(s_dial_value), to = dial_ticks_lit(value);
+    s_dial_value = value;
+    lv_point_t c = dial_center();
+    for (int i = LV_MIN(from, to); i < LV_MAX(from, to); i++) {
+        lv_point_t t = dial_point(i * 100 / (UI_DIAL_TICKS - 1), UI_DIAL_TICK_R + UI_DIAL_TICK_LEN / 2);
+        lv_area_t a = { c.x + t.x - UI_DIAL_TICK_LEN, c.y + t.y - UI_DIAL_TICK_LEN,
+                        c.x + t.x + UI_DIAL_TICK_LEN, c.y + t.y + UI_DIAL_TICK_LEN };
+        lv_obj_invalidate_area(s_dimmer_slider, &a);
+    }
+}
+
 /* Value text, fill colour and the grip that rides on top of the fill */
 static void dimmer_paint(int value)
 {
+    if (s_pal->glass) {
+        dial_paint(value);
+        return;
+    }
     lv_label_set_text_fmt(s_dimmer_value, "%d%%", value);
     lv_obj_set_style_bg_color(s_dimmer_slider, value ? s_pal->accent : s_pal->icon,
                               LV_PART_INDICATOR);
@@ -244,8 +305,12 @@ static void dimmer_paint(int value)
 static void dimmer_open(const char *title, const char *icon, int value)
 {
     lv_label_set_text(s_dimmer_title, title);
-    lv_label_set_text(s_dimmer_icon, icon);
-    lv_slider_set_value(s_dimmer_slider, value, LV_ANIM_OFF);
+    if (s_pal->glass) {
+        lv_arc_set_value(s_dimmer_slider, value);
+    } else {
+        lv_label_set_text(s_dimmer_icon, icon);
+        lv_slider_set_value(s_dimmer_slider, value, LV_ANIM_OFF);
+    }
     dimmer_paint(value);
     dimmer_touch_activity();
     lv_obj_remove_flag(s_dimmer_overlay, LV_OBJ_FLAG_HIDDEN);
@@ -257,7 +322,8 @@ static void dimmer_slider_event_cb(lv_event_t *e)
     if (!s_dimmer_slider || s_dimmer_tile_id < 0) return;
 
     /* Below 0 is the part of the track under the minimum fill */
-    int value = lv_slider_get_value(s_dimmer_slider);
+    int value = s_pal->glass ? lv_arc_get_value(s_dimmer_slider)
+                             : lv_slider_get_value(s_dimmer_slider);
     if (value < 0) {
         value = 0;
         lv_slider_set_value(s_dimmer_slider, 0, LV_ANIM_OFF);
@@ -330,9 +396,7 @@ static void global_touch_cb(lv_event_t *e)
 
 static lv_timer_t *s_settings_timer = NULL;
 static lv_obj_t   *s_layout_card[UI_LAYOUT_COUNT];
-static const char *const LAYOUT_NAME[UI_LAYOUT_COUNT] = { "Daylight", "Slide" };
-
-static void build_home(void);
+static const char *const LAYOUT_NAME[UI_LAYOUT_COUNT] = { "Daylight", "Slide", "Glass" };
 
 /* Safe from the settings' own events: the objects go once the event is over */
 static void settings_close(void)
@@ -379,54 +443,69 @@ static void settings_layout_cb(lv_event_t *e)
 
     uint8_t layout = (uint8_t)(uintptr_t)lv_event_get_user_data(e);
     if (layout == s_layout) return;
-    ui_panel_set_layout(layout);
-    settings_mark_layout();
+    ui_panel_set_layout(layout);   /* opens the settings again in the new colours */
     if (s_cbs && s_cbs->on_layout_change) s_cbs->on_layout_change(layout);
     UI_LOGI(TAG, "Layout -> %s", LAYOUT_NAME[layout]);
 }
 
-/* Small drawing of a layout: the first and fourth light are on */
+/* Small drawing of a layout in its own colours: the first and fourth light are on */
 static void settings_preview(lv_obj_t *card, int layout)
 {
+    const ui_palette_t *p = ui_theme_palette(layout == UI_LAYOUT_GLASS, s_night_mode);
     for (int i = 0; i < MAX_TILES; i++) {
         bool on = i == 0 || i == 3;
+        int y = 5 + i * 8;
         if (layout == UI_LAYOUT_DAYLIGHT) {
-            ui_theme_box(card, 11 + (i & 1) * 27, 13 + (i / 2) * 31, 24, 28,
-                         on ? s_pal->accent : s_pal->puck, 6);
+            ui_theme_box(card, 10 + (i & 1) * 20, 5 + (i / 2) * 16, 17, 13, on ? p->accent : p->puck, 4);
+            continue;
+        }
+        ui_theme_box(card, 10, y, 37, 6, p->puck, 3);
+        if (layout == UI_LAYOUT_SLIDE) {
+            if (on) ui_theme_box(card, 10, y, i ? 19 : 29, 6, p->accent, 3);
         } else {
-            int y = 13 + i * 15;
-            ui_theme_box(card, 11, y, 51, 12, s_pal->puck, 6);
-            if (on) ui_theme_box(card, 11, y, i ? 26 : 40, 12, s_pal->accent, 6);
+            ui_theme_box(card, on ? 35 : 10, y, 12, 6, on ? p->accent : p->icon, 3);
         }
     }
+}
+
+static lv_obj_t *build_screen(void)
+{
+    return ui_theme_box(lv_screen_active(), 0, 0, LCD_H_RES, LCD_V_RES, s_pal->bg, 0);
+}
+
+static void build_done_button(lv_obj_t *parent, lv_event_cb_t cb)
+{
+    lv_obj_t *done = ui_theme_box(parent, UI_EDGE_PX, 268, UI_BAR_W, 44, s_pal->accent, 22);
+    if (s_pal->glass) ui_theme_raise(done, s_pal, 6);
+    lv_obj_add_flag(done, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(done, cb, LV_EVENT_CLICKED, NULL);
+    ui_theme_label(done, 0, 13, UI_BAR_W, &ui_font_14, s_pal->on_text, LV_TEXT_ALIGN_CENTER, "Done");
 }
 
 void ui_panel_show_settings(void)
 {
     if (!s_home || overlay_open()) return;
 
-    s_settings = ui_theme_box(lv_screen_active(), 0, 0, LCD_H_RES, LCD_V_RES, s_pal->bg, 0);
+    s_settings = build_screen();
     lv_obj_add_flag(s_settings, LV_OBJ_FLAG_CLICKABLE);   /* keeps touches off the tiles */
     ui_theme_label(s_settings, 14, 12, 144, &ui_font_18, s_pal->text, LV_TEXT_ALIGN_LEFT, "Settings");
-    ui_theme_label(s_settings, 14, 50, 144, &ui_font_14, s_pal->muted, LV_TEXT_ALIGN_LEFT, "Home screen");
+    ui_theme_label(s_settings, 14, 42, 144, &ui_font_14, s_pal->muted, LV_TEXT_ALIGN_LEFT, "Home screen");
 
     for (int i = 0; i < UI_LAYOUT_COUNT; i++) {
-        lv_obj_t *card = ui_theme_box(s_settings, UI_EDGE_PX + i * (UI_CARD_W + UI_CARD_GAP), 74,
-                                      UI_CARD_W, 142, s_pal->card, UI_CARD_RADIUS);
+        lv_obj_t *card = ui_theme_box(s_settings, UI_EDGE_PX, 66 + i * 65,
+                                      UI_BAR_W, 59, s_pal->card, UI_CARD_RADIUS);
+        if (s_pal->glass) ui_theme_raise(card, s_pal, 6);
         lv_obj_set_style_border_width(card, 2, LV_PART_MAIN);
         lv_obj_add_flag(card, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_add_event_cb(card, settings_layout_cb, LV_EVENT_CLICKED, (void *)(uintptr_t)i);
-        ui_theme_label(card, 0, 114, UI_CARD_W - 4, &ui_font_12, s_pal->text,
-                       LV_TEXT_ALIGN_CENTER, LAYOUT_NAME[i]);   /* child 0: see settings_mark_layout() */
+        ui_theme_label(card, 62, 19, 90, &ui_font_14, s_pal->text,
+                       LV_TEXT_ALIGN_LEFT, LAYOUT_NAME[i]);   /* child 0: see settings_mark_layout() */
         settings_preview(card, i);
         s_layout_card[i] = card;
     }
     settings_mark_layout();
 
-    lv_obj_t *done = ui_theme_box(s_settings, UI_EDGE_PX, 268, UI_BAR_W, 44, s_pal->accent, 22);
-    lv_obj_add_flag(done, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_event_cb(done, settings_done_cb, LV_EVENT_CLICKED, NULL);
-    ui_theme_label(done, 0, 13, UI_BAR_W, &ui_font_14, s_pal->on_text, LV_TEXT_ALIGN_CENTER, "Done");
+    build_done_button(s_settings, settings_done_cb);
 
     s_settings_timer = lv_timer_create(settings_timer_cb, SETTINGS_IDLE_TIMEOUT_MS, NULL);
 }
@@ -518,6 +597,42 @@ void ui_panel_apply_tile(int tile_id, bool configured, const char *name,
     ui_panel_refresh_tile(tile_id);
 }
 
+static void thumb_anim_cb(void *var, int32_t x)
+{
+    lv_obj_set_x(var, x);
+}
+
+/* The button slides to the right when ON; the text takes the free side */
+static void glass_refresh_tile(const ui_tile_t *t, bool shown)
+{
+    const bool on = t->state;
+    lv_obj_set_style_bg_opa(t->tile, shown ? LV_OPA_COVER : LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_outline_width(t->tile, shown ? 0 : 2, LV_PART_MAIN);
+    lv_obj_set_style_shadow_opa(t->tile, shown ? LV_OPA_COVER : LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_text_color(t->icon_label, on ? s_pal->accent : s_pal->icon, LV_PART_MAIN);
+    lv_obj_set_style_text_color(t->name_label, shown ? s_pal->text : s_pal->muted, LV_PART_MAIN);
+
+    int text_x = !shown || on ? 15 : UI_GLASS_THUMB_W + 11;
+    lv_obj_set_pos(t->name_label, text_x, t->configured ? 5 : 13);
+    lv_obj_set_width(t->name_label, shown ? 86 : UI_BAR_W - 30);
+    lv_obj_set_style_text_align(t->name_label,
+        shown ? LV_TEXT_ALIGN_LEFT : LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+    lv_obj_set_x(t->state_label, text_x);
+
+    int32_t from = lv_obj_get_style_x(t->icon_label, LV_PART_MAIN);
+    int32_t to   = on ? UI_BAR_W - UI_GLASS_PAD - UI_GLASS_THUMB_W : UI_GLASS_PAD;
+    lv_anim_delete(t->icon_label, thumb_anim_cb);
+    if (from == to) return;
+    lv_anim_t a;
+    lv_anim_init(&a);
+    lv_anim_set_var(&a, t->icon_label);
+    lv_anim_set_exec_cb(&a, thumb_anim_cb);
+    lv_anim_set_values(&a, from, to);
+    lv_anim_set_duration(&a, UI_GLASS_SLIDE_MS);
+    lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
+    lv_anim_start(&a);
+}
+
 void ui_panel_refresh_tile(int tile_id)
 {
     if (tile_id < 0 || tile_id >= MAX_TILES) return;
@@ -528,18 +643,22 @@ void ui_panel_refresh_tile(int tile_id)
     const bool on = t->state, bars = s_layout == UI_LAYOUT_SLIDE;
     const bool shown = on || t->configured;
 
-    /* Daylight paints the whole card when ON; Slide fills the bar to the level */
-    lv_obj_set_style_bg_color(t->tile,
-        !shown ? s_pal->bg : on && !bars ? s_pal->accent : s_pal->card, LV_PART_MAIN);
-    lv_obj_set_style_outline_width(t->tile, shown ? 0 : 2, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(t->icon_label,
-        !on ? s_pal->puck : bars ? s_pal->bar_puck_on : s_pal->card_puck_on, LV_PART_MAIN);
-    lv_obj_set_style_text_color(t->icon_label,
-        !on ? s_pal->icon : bars ? s_pal->bar_icon_on : s_pal->card_icon_on, LV_PART_MAIN);
-    lv_obj_set_style_text_color(t->name_label,
-        !shown || (bars && !on) ? s_pal->muted : on && !bars ? s_pal->on_text : s_pal->text, LV_PART_MAIN);
-    lv_obj_set_style_text_color(t->state_label,
-        !on ? s_pal->muted : bars ? s_pal->text : s_pal->on_muted, LV_PART_MAIN);
+    if (s_pal->glass) {
+        glass_refresh_tile(t, shown);
+    } else {
+        /* Daylight paints the whole card when ON; Slide fills the bar to the level */
+        lv_obj_set_style_bg_color(t->tile,
+            !shown ? s_pal->bg : on && !bars ? s_pal->accent : s_pal->card, LV_PART_MAIN);
+        lv_obj_set_style_outline_width(t->tile, shown ? 0 : 2, LV_PART_MAIN);
+        lv_obj_set_style_bg_color(t->icon_label,
+            !on ? s_pal->puck : bars ? s_pal->bar_puck_on : s_pal->card_puck_on, LV_PART_MAIN);
+        lv_obj_set_style_text_color(t->icon_label,
+            !on ? s_pal->icon : bars ? s_pal->bar_icon_on : s_pal->card_icon_on, LV_PART_MAIN);
+        lv_obj_set_style_text_color(t->name_label,
+            !shown || (bars && !on) ? s_pal->muted : on && !bars ? s_pal->on_text : s_pal->text, LV_PART_MAIN);
+        lv_obj_set_style_text_color(t->state_label,
+            !on ? s_pal->muted : bars ? s_pal->text : s_pal->on_muted, LV_PART_MAIN);
+    }
 
     if (t->fill) {
         int level = t->dimmable && t->level ? LV_MIN(t->level, 100) : 100;
@@ -550,7 +669,7 @@ void ui_panel_refresh_tile(int tile_id)
     lv_label_set_text(t->icon_label, t->icon ? t->icon : UI_ICON_POWER);
     lv_obj_set_flag(t->icon_label, LV_OBJ_FLAG_HIDDEN, !shown);
     lv_label_set_text(t->name_label, t->configured ? t->name : "Empty");
-    if (!bars) {   /* alone in its card, "Empty" goes in the middle */
+    if (!bars && !s_pal->glass) {   /* alone in its card, "Empty" goes in the middle */
         lv_obj_set_pos(t->name_label, shown ? UI_CARD_PAD : (UI_CARD_PAD + 2) / 2, shown ? 50 : 37);
         lv_obj_set_style_text_align(t->name_label,
             shown ? LV_TEXT_ALIGN_LEFT : LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
@@ -563,28 +682,33 @@ void ui_panel_refresh_tile(int tile_id)
 
 static void build_all(void);
 
-void ui_panel_set_night_mode(bool night_on)
+/* Also called from the settings' own events, so those go asynchronously */
+static void rebuild(void)
 {
-    if (night_on == s_night_mode) return;
-    s_night_mode = night_on;
     if (!s_home) return;
-
     bool settings = s_settings != NULL;
     ui_panel_hide_dimmer();
     settings_close();
     lv_anim_delete(s_loader_tiles, loader_anim_cb);
-    lv_obj_clean(lv_screen_active());
+    lv_obj_delete(s_home);
+    lv_obj_delete(s_conn_overlay);
+    lv_obj_delete(s_dimmer_overlay);
     build_all();
     if (settings) ui_panel_show_settings();
+}
+
+void ui_panel_set_night_mode(bool night_on)
+{
+    if (night_on == s_night_mode) return;
+    s_night_mode = night_on;
+    rebuild();
 }
 
 void ui_panel_set_layout(uint8_t layout)
 {
     if (layout >= UI_LAYOUT_COUNT || layout == s_layout) return;
     s_layout = layout;
-    if (!s_home) return;
-    lv_obj_delete(s_home);
-    build_home();
+    rebuild();
 }
 
 void ui_panel_show_dimmer(int tile_id, const char *name, uint8_t level)
@@ -642,7 +766,25 @@ static void build_tile(int i)
     ui_tile_t *t = &s_tiles[i];
     const bool bars = s_layout == UI_LAYOUT_SLIDE;
 
-    if (bars) {
+    if (s_pal->glass) {
+        t->tile = ui_theme_box(s_home, UI_EDGE_PX, HEADER_HEIGHT_PX + i * (UI_BAR_H + UI_BAR_GAP),
+                               UI_BAR_W, UI_BAR_H, s_pal->groove, UI_BAR_H / 2);
+        ui_theme_gradient(t->tile, s_pal->groove, s_pal->groove_end);
+        /* Light on the lower rim makes it look cut into the panel */
+        lv_obj_set_style_shadow_width(t->tile, 2, LV_PART_MAIN);
+        lv_obj_set_style_shadow_offset_y(t->tile, 1, LV_PART_MAIN);
+        lv_obj_set_style_shadow_color(t->tile, s_night_mode ? s_pal->line : s_pal->edge, LV_PART_MAIN);
+        t->fill = NULL;
+        t->name_label = ui_theme_label(t->tile, 0, 5, 86, &ui_font_14, s_pal->text,
+                                       LV_TEXT_ALIGN_LEFT, "");
+        t->state_label = ui_theme_label(t->tile, 0, 22, 86, &ui_font_12, s_pal->muted,
+                                        LV_TEXT_ALIGN_LEFT, "");
+        t->icon_label = ui_theme_puck(t->tile,
+            t->state ? UI_BAR_W - UI_GLASS_PAD - UI_GLASS_THUMB_W : UI_GLASS_PAD,
+            UI_GLASS_PAD, UI_GLASS_THUMB_H);
+        lv_obj_set_width(t->icon_label, UI_GLASS_THUMB_W);
+        ui_theme_raise(t->icon_label, s_pal, 6);
+    } else if (bars) {
         t->tile = ui_theme_box(s_home, UI_EDGE_PX, HEADER_HEIGHT_PX + i * (UI_BAR_H + UI_BAR_GAP),
                                UI_BAR_W, UI_BAR_H, s_pal->card, UI_BAR_H / 2);
         t->fill = ui_theme_box(t->tile, 0, 0, UI_BAR_H, UI_BAR_H, s_pal->bar_fill, UI_BAR_H / 2);
@@ -668,7 +810,8 @@ static void build_tile(int i)
     lv_obj_set_style_outline_color(t->tile, s_pal->line, LV_PART_MAIN);
     lv_obj_set_style_outline_pad(t->tile, -2, LV_PART_MAIN);
     lv_obj_set_style_outline_width(t->tile, 2, LV_PART_MAIN | LV_STATE_PRESSED);
-    lv_obj_set_style_outline_color(t->tile, s_pal->accent, LV_PART_MAIN | LV_STATE_PRESSED);
+    lv_obj_set_style_outline_color(t->tile, s_pal->glass ? s_pal->line : s_pal->accent,
+                                   LV_PART_MAIN | LV_STATE_PRESSED);
     lv_obj_set_style_outline_pad(t->tile, 1, LV_PART_MAIN | LV_STATE_PRESSED);
 
     lv_obj_add_flag(t->tile, LV_OBJ_FLAG_CLICKABLE);
@@ -679,7 +822,7 @@ static void build_tile(int i)
 /* Header and tiles, in the chosen layout */
 static void build_home(void)
 {
-    s_home = ui_theme_box(lv_screen_active(), 0, 0, LCD_H_RES, LCD_V_RES, s_pal->bg, 0);
+    s_home = build_screen();
     lv_obj_move_background(s_home);
 
     lv_obj_t *hdr = ui_theme_box(s_home, 0, 0, LCD_H_RES, HEADER_HEIGHT_PX, s_pal->bg, 0);
@@ -697,7 +840,7 @@ static void build_home(void)
 static void build_connection_overlay(void)
 {
     /* Opaque: LVGL then skips the tiles below while the loader animates */
-    s_conn_overlay = ui_theme_box(lv_screen_active(), 0, 0, LCD_H_RES, LCD_V_RES, s_pal->bg, 0);
+    s_conn_overlay = build_screen();
     lv_obj_add_flag(s_conn_overlay, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_t *loader = ui_theme_create_mark(s_conn_overlay, UI_LOADER_TILE, UI_LOADER_GAP,
                                             UI_LOADER_RADIUS, UI_LOADER_STROKE, s_pal, s_loader_tiles);
@@ -714,14 +857,53 @@ static void build_connection_overlay(void)
     else             loader_start();
 }
 
+static void build_dial(void)
+{
+    s_dimmer_slider = lv_arc_create(s_dimmer_overlay);
+    lv_obj_remove_style_all(s_dimmer_slider);
+    lv_obj_set_size(s_dimmer_slider, UI_DIAL_SIZE, UI_DIAL_SIZE);
+    lv_obj_align(s_dimmer_slider, LV_ALIGN_TOP_MID, 0, 62);
+    lv_obj_set_style_pad_all(s_dimmer_slider, UI_DIAL_ARC_PAD, LV_PART_MAIN);
+    lv_arc_set_bg_angles(s_dimmer_slider, 135, 45);
+    lv_arc_set_range(s_dimmer_slider, 0, 100);
+    const lv_part_t parts[] = { LV_PART_MAIN, LV_PART_INDICATOR };
+    for (int i = 0; i < 2; i++) {
+        lv_obj_set_style_arc_width(s_dimmer_slider, UI_DIAL_ARC_W, parts[i]);
+        lv_obj_set_style_arc_rounded(s_dimmer_slider, true, parts[i]);
+        lv_obj_set_style_arc_color(s_dimmer_slider, i ? s_pal->accent : s_pal->groove, parts[i]);
+        lv_obj_set_style_arc_opa(s_dimmer_slider, LV_OPA_COVER, parts[i]);
+    }
+    lv_obj_add_event_cb(s_dimmer_slider, dial_draw_cb, LV_EVENT_DRAW_MAIN, NULL);
+    lv_obj_add_event_cb(s_dimmer_slider, dimmer_slider_event_cb, LV_EVENT_VALUE_CHANGED, NULL);
+
+    lv_obj_t *knob = ui_theme_box(s_dimmer_slider, 0, 0, UI_DIAL_KNOB, UI_DIAL_KNOB,
+                                  s_pal->shine, LV_RADIUS_CIRCLE);
+    ui_theme_raise(knob, s_pal, 9);
+    lv_obj_center(knob);
+    lv_obj_t *face = ui_theme_box(knob, 0, 0, UI_DIAL_FACE, UI_DIAL_FACE, s_pal->shine_end, LV_RADIUS_CIRCLE);
+    ui_theme_gradient(face, s_pal->shine_end, s_pal->shine);
+    lv_obj_center(face);
+    s_dimmer_grip = ui_theme_box(knob, 0, 0, UI_DIAL_DOT, UI_DIAL_DOT, s_pal->accent, LV_RADIUS_CIRCLE);
+    s_dimmer_value = ui_theme_label(face, 0, (UI_DIAL_FACE - lv_font_get_line_height(&ui_font_36)) / 2,
+                                    UI_DIAL_FACE, &ui_font_36, s_pal->text, LV_TEXT_ALIGN_CENTER, "");
+    s_dimmer_icon = NULL;
+    build_done_button(s_dimmer_overlay, dimmer_overlay_click_cb);
+}
+
 static void build_dimmer(void)
 {
-    s_dimmer_overlay = ui_theme_box(lv_screen_active(), 0, 0, LCD_H_RES, LCD_V_RES, s_pal->bg, 0);
+    s_dimmer_overlay = build_screen();
     lv_obj_add_flag(s_dimmer_overlay, LV_OBJ_FLAG_HIDDEN | LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(s_dimmer_overlay, dimmer_overlay_click_cb, LV_EVENT_CLICKED, NULL);
 
     s_dimmer_title = ui_theme_label(s_dimmer_overlay, 12, 14, LCD_H_RES - 24, &ui_font_14, s_pal->muted,
                                     LV_TEXT_ALIGN_CENTER, "");
+    if (s_pal->glass) {
+        lv_obj_set_y(s_dimmer_title, 24);
+        lv_obj_set_style_text_color(s_dimmer_title, s_pal->text, LV_PART_MAIN);
+        build_dial();
+        return;
+    }
     s_dimmer_value = ui_theme_label(s_dimmer_overlay, 0, 34, LCD_H_RES, &ui_font_36, s_pal->text,
                                     LV_TEXT_ALIGN_CENTER, "");
 
@@ -744,7 +926,7 @@ static void build_dimmer(void)
 
 static void build_all(void)
 {
-    s_pal = ui_theme_palette(s_night_mode);
+    s_pal = ui_theme_palette(s_layout == UI_LAYOUT_GLASS, s_night_mode);
     lv_obj_t *scr = lv_screen_active();
     lv_obj_set_style_bg_color(scr, s_pal->bg, LV_PART_MAIN);
     lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, LV_PART_MAIN);
