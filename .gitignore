@@ -1,5 +1,6 @@
 # ESP-IDF / firmware build outputs
 firmware/build/
+firmware/simulator/build/
 firmware/archive/
 
 # Tooling + local environments
@@ -49,3 +50,9 @@ Thumbs.db
 # Project-specific ignores
 docs/MEDIA_GUIDE.md
 /ki-kad/*
+
+# Large media and Eclipse project files stay local
+/assets/videos/*
+!/assets/videos/.gitkeep
+.project
+.cproject

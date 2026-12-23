@@ -24,10 +24,12 @@
 #include "tiles.h"
 #include "commands.h"
 #include "display.h"
-#include "ui_panel.h"
+#include "ui/ui_panel.h"
+#include "ui/ui_events.h"
 #include "zigbee.h"
 #include "led.h"
 #include "button.h"
+#include "power.h"
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -40,6 +42,47 @@
 
 static const char *TAG = "main";
 
+/* ============================================================
+   ESP32 PLATFORM CALLBACK IMPLEMENTATIONS
+   ============================================================ */
+
+static bool impl_is_screen_active(void)       { return g_screen_active; }
+static bool impl_is_screen_hw_sleeping(void)  { return g_screen_hw_sleeping; }
+
+static int impl_get_backlight_pct(void)
+{
+    return (int)((g_backlight_level * 100) / 255);
+}
+
+static void impl_brightness_apply(uint8_t pct)
+{
+    g_backlight_level = (uint8_t)((pct * 255) / 100);
+    backlight_set(g_backlight_level);
+}
+
+static void impl_brightness_report(uint8_t pct)
+{
+    tiles_report_backlight((uint8_t)((pct * 255) / 100));
+}
+
+static void impl_layout_change(uint8_t layout)
+{
+    save_setting_u8(NVS_KEY_UI_LAYOUT, layout);
+}
+
+static const ui_platform_cbs_t s_ui_cbs = {
+    .is_screen_active      = impl_is_screen_active,
+    .is_screen_hw_sleeping = impl_is_screen_hw_sleeping,
+    .on_screen_touch       = screen_wake,
+    .on_tile_tap           = tiles_on_tap,
+    .on_tile_hold          = tiles_on_hold,
+    .on_dim_change         = tile_slider_level_cb,
+    .get_backlight_pct     = impl_get_backlight_pct,
+    .on_brightness_apply   = impl_brightness_apply,
+    .on_brightness_report  = impl_brightness_report,
+    .on_layout_change      = impl_layout_change,
+};
+
 /* ---- LCD + UI Task ---- */
 
 /*
@@ -50,11 +93,16 @@ static void lcd_task(void *arg)
 {
     lv_display_t *disp = display_init();
 
+    /* Bind platform callbacks before building the UI */
+    ui_panel_init(&s_ui_cbs);
+
     /* Build UI while holding the LVGL lock */
     vTaskDelay(pdMS_TO_TICKS(100));
     if (lvgl_port_lock(0)) {
         ui_panel_build(disp);
-        lvgl_port_unlock();
+        /* Zigbee may have joined before the overlay existed */
+        if (zb_is_joined()) ui_panel_set_connection_overlay(true, NULL);
+        display_ui_unlock();
     }
 
     /*
@@ -64,7 +112,7 @@ static void lcd_task(void *arg)
      */
     if (lvgl_port_lock(0)) {
         load_tile_config_from_nvs();
-        lvgl_port_unlock();
+        display_ui_unlock();
     }
 
     /* Apply startup backlight (respects night mode) */
@@ -72,7 +120,7 @@ static void lcd_task(void *arg)
         backlight_set(g_night_brightness);
         if (lvgl_port_lock(0)) {
             ui_panel_set_night_mode(true);
-            lvgl_port_unlock();
+            display_ui_unlock();
         }
     } else {
         backlight_set(g_backlight_level);
@@ -89,6 +137,10 @@ void app_main(void)
 {
     ESP_LOGI(TAG, "Kommando firmware v%s", FW_VERSION_STRING);
 
+    /* Latch the wake cause before anything resets it. Used below to skip
+     * cosmetic startup when we resumed from a touch wake. */
+    power_log_wakeup_cause();
+
     /* NVS */
     esp_err_t ret = nvs_flash_init();
     if (ret == ESP_ERR_NVS_NO_FREE_PAGES || ret == ESP_ERR_NVS_NEW_VERSION_FOUND) {
@@ -100,9 +152,15 @@ void app_main(void)
     /* Restore persisted settings (backlight level, timeouts, night mode, ...) */
     load_settings_from_nvs();
 
-    /* Status LED -- pairing animation until network joins */
+    /* Status LED -- pairing animation until network joins, but skip it
+     * if we just woke from deep sleep (network state is restored from
+     * NVS by the Zigbee stack; flashing the LED again is just noise). */
     ESP_ERROR_CHECK(led_init());
-    led_set_pattern(LED_PATTERN_PAIRING);
+    if (!power_woke_from_deep_sleep()) {
+        led_set_pattern(LED_PATTERN_PAIRING);
+    } else {
+        led_set_pattern(LED_PATTERN_OFF);
+    }
 
     /* Physical button (short press = LED mode, long press = re-pair) */
     button_init();

@@ -21,8 +21,9 @@
 #include "config.h"
 #include "backlight.h"
 #include "commands.h"
+#include "commands_parse.h"
 #include "tiles.h"
-#include "ui_panel.h"
+#include "ui/ui_panel.h"
 #include "led.h"
 
 #include <string.h>
@@ -87,7 +88,7 @@ static uint8_t s_basic_model[32]        = {0};
 /* ============================================================
    INTERNAL STATE
    ============================================================ */
-static bool       s_zb_joined    = false;
+static volatile bool s_zb_joined = false;   /* read by lcd_task via zb_is_joined() */
 static bool       s_ready_acked  = false;
 static uint16_t   s_ready_report_count = 0;
 static bool       s_recovery_factory_reset_pending = false;
@@ -122,12 +123,30 @@ static void zb_ota_reset_state(bool abort_session)
     s_ota_tagid_received = false;
 }
 
+bool zb_is_joined(void)
+{
+    return s_zb_joined;
+}
+
+/* Copy the settings restored from NVS into the ZCL attribute storage, so a
+ * read from Z2M returns the live values and not the compile-time defaults. */
+static void zb_sync_setting_attrs(void)
+{
+    s_attr_backlight     = g_backlight_level;
+    s_attr_scr_timeout   = g_screen_timeout_sec;
+    s_attr_dim_level     = g_dim_level;
+    s_attr_night_mode    = g_night_mode ? 1 : 0;
+    s_attr_night_bl      = g_night_brightness;
+    s_attr_deep_sleep    = g_deep_sleep_enabled ? 1 : 0;
+    s_attr_sleep_timeout = g_sleep_timeout_sec;
+}
+
 static void ui_set_connection_state(bool connected, const char *msg)
 {
     if (!g_lvgl_ready) return;
     if (lvgl_port_lock(0)) {
         ui_panel_set_connection_overlay(connected, msg);
-        lvgl_port_unlock();
+        display_ui_unlock();
     }
 }
 
@@ -644,8 +663,8 @@ static esp_err_t zb_extract_ota_payload(uint32_t total_size,
             return ESP_ERR_INVALID_ARG;
         }
 
-        tag_id = *(const uint16_t *)payload;
-        element_len = *(const uint32_t *)(payload + sizeof(tag_id));
+        memcpy(&tag_id, payload, sizeof(tag_id));
+        memcpy(&element_len, payload + sizeof(tag_id), sizeof(element_len));
         if ((element_len + OTA_ELEMENT_HEADER_LEN) != total_size) {
             ESP_LOGW(TAG, "Invalid OTA element length [%lu/%lu]",
                      (unsigned long)element_len,
@@ -686,7 +705,9 @@ static esp_err_t zb_ota_upgrade_status_handler(esp_zb_zcl_ota_upgrade_value_mess
     switch (message.upgrade_status) {
     case ESP_ZB_ZCL_OTA_UPGRADE_STATUS_START:
         ESP_LOGI(TAG, "-- OTA upgrade start");
-        zb_ota_reset_state(false);
+        zb_ota_reset_state(true);   /* free the handle of an interrupted transfer */
+        total_size = 0;
+        offset = 0;
         start_time_us = esp_timer_get_time();
         s_ota_partition = esp_ota_get_next_update_partition(NULL);
         if (!s_ota_partition) {
@@ -887,6 +908,10 @@ static esp_err_t zb_action_handler(esp_zb_core_action_callback_id_t cb_id, const
         /* ---- Command payload attr (0x0000) ---- */
         if (m->attribute.id == ZB_ATTR_PAYLOAD_ID) {
             uint8_t *data = (uint8_t *)m->attribute.data.value;
+            if (!data) {
+                ESP_LOGW(TAG, "SET_ATTR: NULL data pointer for payload attribute");
+                return ESP_ERR_INVALID_ARG;
+            }
             uint8_t  len  = data[0];
             if (len > 63) len = 63;
 
@@ -903,13 +928,11 @@ static esp_err_t zb_action_handler(esp_zb_core_action_callback_id_t cb_id, const
 
             if (should_drop_duplicate_cfg(buf)) return ESP_OK;
 
-            /* Persist C: tile config to NVS */
-            char tmp[64];
-            strncpy(tmp, buf, sizeof(tmp) - 1);
-            char *sp, *cmd = strtok_r(tmp, ":", &sp), *id_str = strtok_r(NULL, ":", &sp);
-            if (cmd && id_str && strcmp(cmd, "C") == 0) {
-                int tid = atoi(id_str);
-                if (tid >= 0 && tid < MAX_TILES) save_tile_to_nvs(tid, buf);
+            /* Persist valid C: tile config to NVS */
+            parsed_cmd_t parsed;
+            if (parse_ha_command(buf, &parsed) == CMD_PARSE_OK &&
+                parsed.kind == CMD_KIND_CONFIGURE) {
+                save_tile_to_nvs(parsed.tile_id, buf);
             }
 
             if (!g_lvgl_ready) {
@@ -924,7 +947,8 @@ static esp_err_t zb_action_handler(esp_zb_core_action_callback_id_t cb_id, const
             uint8_t val = *(uint8_t *)m->attribute.data.value;
             g_backlight_level = val;
             s_attr_backlight  = val;
-            backlight_set(val);
+            /* A dimmed or sleeping screen picks the level up when it wakes */
+            if (g_screen_active && !g_night_mode) backlight_set(val);
             save_setting_u8(NVS_KEY_BACKLIGHT, val);
             ESP_LOGI(TAG, "Backlight → %d", val);
             return ESP_OK;
@@ -959,12 +983,12 @@ static esp_err_t zb_action_handler(esp_zb_core_action_callback_id_t cb_id, const
 
             /* Apply brightness change immediately */
             uint8_t level = g_night_mode ? g_night_brightness : g_backlight_level;
-            backlight_set(level);
+            if (g_screen_active) backlight_set(level);
 
             /* Repaint tile "on" colours */
-            if (lvgl_port_lock(0)) {
+            if (g_lvgl_ready && lvgl_port_lock(0)) {
                 ui_panel_set_night_mode(g_night_mode);
-                lvgl_port_unlock();
+                display_ui_unlock();
             }
             ESP_LOGI(TAG, "Night mode → %s", g_night_mode ? "ON" : "OFF");
             return ESP_OK;
@@ -976,7 +1000,7 @@ static esp_err_t zb_action_handler(esp_zb_core_action_callback_id_t cb_id, const
             g_night_brightness = val;
             s_attr_night_bl    = val;
             save_setting_u8(NVS_KEY_NIGHT_BL, val);
-            if (g_night_mode) backlight_set(val);
+            if (g_screen_active && g_night_mode) backlight_set(val);
             ESP_LOGI(TAG, "Night brightness → %d", val);
             return ESP_OK;
         }
@@ -1088,6 +1112,12 @@ void esp_zb_app_signal_handler(esp_zb_app_signal_t *signal_struct)
 
     case ESP_ZB_BDB_SIGNAL_STEERING:
         if (err_status == ESP_OK) {
+            /* A fresh join is already clean: without this the first restart
+             * would factory reset the panel and drop the new pairing. */
+            if (s_recovery_factory_reset_pending) {
+                s_recovery_factory_reset_pending = false;
+                zb_mark_recovery_done();
+            }
             s_zb_joined = true;
             s_ready_acked = false;
             s_ready_report_count = 0;
@@ -1137,6 +1167,7 @@ static void zigbee_init(void)
     ESP_LOGI(TAG, "Initializing...");
 
     zb_load_recovery_marker();
+    zb_sync_setting_attrs();
 
     esp_zb_cfg_t zb_cfg = {
         .esp_zb_role          = ESP_ZB_DEVICE_TYPE_ROUTER,

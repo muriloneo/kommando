@@ -62,7 +62,7 @@ blueprint:
 
     night_brightness_entity:
       name: Night brightness helper entity
-      description: Optional number/input_number helper to sync panel night brightness (0-100)
+      description: Optional number/input_number helper to sync panel night brightness (0-255)
       default: ""
       selector:
         entity:
@@ -93,6 +93,24 @@ blueprint:
           options:
             - label: Bulb
               value: bulb
+            - label: Lamp
+              value: lamp
+            - label: LED strip
+              value: strip
+            - label: Kitchen
+              value: kitchen
+            - label: Sofa
+              value: sofa
+            - label: Bed
+              value: bed
+            - label: Door
+              value: door
+            - label: TV
+              value: tv
+            - label: Fan
+              value: fan
+            - label: Plug
+              value: plug
             - label: Wi-Fi
               value: wifi
             - label: Home
@@ -136,6 +154,24 @@ blueprint:
           options:
             - label: Bulb
               value: bulb
+            - label: Lamp
+              value: lamp
+            - label: LED strip
+              value: strip
+            - label: Kitchen
+              value: kitchen
+            - label: Sofa
+              value: sofa
+            - label: Bed
+              value: bed
+            - label: Door
+              value: door
+            - label: TV
+              value: tv
+            - label: Fan
+              value: fan
+            - label: Plug
+              value: plug
             - label: Wi-Fi
               value: wifi
             - label: Home
@@ -179,6 +215,24 @@ blueprint:
           options:
             - label: Bulb
               value: bulb
+            - label: Lamp
+              value: lamp
+            - label: LED strip
+              value: strip
+            - label: Kitchen
+              value: kitchen
+            - label: Sofa
+              value: sofa
+            - label: Bed
+              value: bed
+            - label: Door
+              value: door
+            - label: TV
+              value: tv
+            - label: Fan
+              value: fan
+            - label: Plug
+              value: plug
             - label: Wi-Fi
               value: wifi
             - label: Home
@@ -222,6 +276,24 @@ blueprint:
           options:
             - label: Bulb
               value: bulb
+            - label: Lamp
+              value: lamp
+            - label: LED strip
+              value: strip
+            - label: Kitchen
+              value: kitchen
+            - label: Sofa
+              value: sofa
+            - label: Bed
+              value: bed
+            - label: Door
+              value: door
+            - label: TV
+              value: tv
+            - label: Fan
+              value: fan
+            - label: Plug
+              value: plug
             - label: Wi-Fi
               value: wifi
             - label: Home
@@ -265,6 +337,24 @@ blueprint:
           options:
             - label: Bulb
               value: bulb
+            - label: Lamp
+              value: lamp
+            - label: LED strip
+              value: strip
+            - label: Kitchen
+              value: kitchen
+            - label: Sofa
+              value: sofa
+            - label: Bed
+              value: bed
+            - label: Door
+              value: door
+            - label: TV
+              value: tv
+            - label: Fan
+              value: fan
+            - label: Plug
+              value: plug
             - label: Wi-Fi
               value: wifi
             - label: Home
@@ -308,6 +398,24 @@ blueprint:
           options:
             - label: Bulb
               value: bulb
+            - label: Lamp
+              value: lamp
+            - label: LED strip
+              value: strip
+            - label: Kitchen
+              value: kitchen
+            - label: Sofa
+              value: sofa
+            - label: Bed
+              value: bed
+            - label: Door
+              value: door
+            - label: TV
+              value: tv
+            - label: Fan
+              value: fan
+            - label: Plug
+              value: plug
             - label: Wi-Fi
               value: wifi
             - label: Home
@@ -898,7 +1006,7 @@ action:
                   - service: mqtt.publish
                     data:
                       topic: "{{ panel_topic }}/set"
-                      payload: '{"night_mode":{{ 1 if trigger.to_state.state in ["on","true","True","1"] else 0 }}}'
+                      payload: '{"night_mode":{{ "true" if trigger.to_state.state in ["on","true","True","1"] else "false" }}}'
               - conditions:
                   - condition: trigger
                     id: helper_night_brightness
@@ -918,7 +1026,7 @@ action:
                   - service: mqtt.publish
                     data:
                       topic: "{{ panel_topic }}/set"
-                      payload: '{"deep_sleep":{{ 1 if trigger.to_state.state in ["on","true","True","1"] else 0 }}}'
+                      payload: '{"deep_sleep":{{ "true" if trigger.to_state.state in ["on","true","True","1"] else "false" }}}'
               - conditions:
                   - condition: trigger
                     id: helper_sleep_timeout

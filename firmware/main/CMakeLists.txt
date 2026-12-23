@@ -4,16 +4,28 @@ idf_component_register(
         "backlight.c"
         "tiles.c"
         "commands.c"
+        "commands_parse.c"
+        "commands_dedupe.c"
         "display.c"
-        "ui_panel.c"
+        "screen_timeout.c"
+        "ui/ui_panel.c"
+        "ui/ui_state.c"
+        "ui/ui_theme.c"
+        "ui/fonts/ui_font_12.c"
+        "ui/fonts/ui_font_14.c"
+        "ui/fonts/ui_font_18.c"
+        "ui/fonts/ui_font_36.c"
+        "ui/fonts/ui_font_icons.c"
         "zigbee.c"
         "led.c"
         "button.c"
+        "power.c"
     INCLUDE_DIRS "."
     REQUIRES
         app_update
         esp_timer
         driver
+        esp_hw_support
         led_strip
         nvs_flash
         esp_lcd
