@@ -947,7 +947,8 @@ static esp_err_t zb_action_handler(esp_zb_core_action_callback_id_t cb_id, const
             uint8_t val = *(uint8_t *)m->attribute.data.value;
             g_backlight_level = val;
             s_attr_backlight  = val;
-            backlight_set(val);
+            /* A dimmed or sleeping screen picks the level up when it wakes */
+            if (g_screen_active && !g_night_mode) backlight_set(val);
             save_setting_u8(NVS_KEY_BACKLIGHT, val);
             ESP_LOGI(TAG, "Backlight → %d", val);
             return ESP_OK;
@@ -982,7 +983,7 @@ static esp_err_t zb_action_handler(esp_zb_core_action_callback_id_t cb_id, const
 
             /* Apply brightness change immediately */
             uint8_t level = g_night_mode ? g_night_brightness : g_backlight_level;
-            backlight_set(level);
+            if (g_screen_active) backlight_set(level);
 
             /* Repaint tile "on" colours */
             if (g_lvgl_ready && lvgl_port_lock(0)) {
@@ -999,7 +1000,7 @@ static esp_err_t zb_action_handler(esp_zb_core_action_callback_id_t cb_id, const
             g_night_brightness = val;
             s_attr_night_bl    = val;
             save_setting_u8(NVS_KEY_NIGHT_BL, val);
-            if (g_night_mode) backlight_set(val);
+            if (g_screen_active && g_night_mode) backlight_set(val);
             ESP_LOGI(TAG, "Night brightness → %d", val);
             return ESP_OK;
         }
@@ -1111,6 +1112,12 @@ void esp_zb_app_signal_handler(esp_zb_app_signal_t *signal_struct)
 
     case ESP_ZB_BDB_SIGNAL_STEERING:
         if (err_status == ESP_OK) {
+            /* A fresh join is already clean: without this the first restart
+             * would factory reset the panel and drop the new pairing. */
+            if (s_recovery_factory_reset_pending) {
+                s_recovery_factory_reset_pending = false;
+                zb_mark_recovery_done();
+            }
             s_zb_joined = true;
             s_ready_acked = false;
             s_ready_report_count = 0;

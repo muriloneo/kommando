@@ -170,6 +170,12 @@ void tile_slider_level_cb(int tile_id, uint8_t level)
     xTimerReset(s_dim_timers[tile_id], 0);
 }
 
+void tiles_report_backlight(uint8_t level)
+{
+    tile_event_t evt = { .id = -1, .type = TILE_EVT_BACKLIGHT, .value = level };
+    enqueue_tile_event(&evt);
+}
+
 /* ---- Tile report task ---- */
 void tile_report_task(void *arg)
 {
@@ -177,6 +183,11 @@ void tile_report_task(void *arg)
     tile_event_t evt;
     while (1) {
         if (xQueueReceive(s_tile_event_queue, &evt, portMAX_DELAY) != pdTRUE) {
+            continue;
+        }
+
+        if (evt.type == TILE_EVT_BACKLIGHT) {
+            zb_report_backlight_level_async(evt.value);
             continue;
         }
 

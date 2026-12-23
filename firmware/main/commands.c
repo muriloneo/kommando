@@ -160,7 +160,15 @@ static esp_err_t apply_dimmer(const parsed_cmd_t *p)
 static esp_err_t apply_level(const parsed_cmd_t *p)
 {
     const int id = p->tile_id;
+    bool changed = s_tiles[id].level != p->level;
     s_tiles[id].level = p->level;
+
+    /* Both layouts show the level on the tile */
+    if (changed && s_tiles[id].tile != NULL && g_lvgl_ready && lvgl_port_lock(0)) {
+        ui_panel_refresh_tile(id);
+        display_ui_unlock();
+    }
+
     ESP_LOGI(TAG, "Tile[%d] level -> %d", id, (int)s_tiles[id].level);
     return ESP_OK;
 }

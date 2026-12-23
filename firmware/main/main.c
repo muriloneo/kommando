@@ -62,7 +62,7 @@ static void impl_brightness_apply(uint8_t pct)
 
 static void impl_brightness_report(uint8_t pct)
 {
-    zb_report_backlight_level_async((uint8_t)((pct * 255) / 100));
+    tiles_report_backlight((uint8_t)((pct * 255) / 100));
 }
 
 static void impl_layout_change(uint8_t layout)
