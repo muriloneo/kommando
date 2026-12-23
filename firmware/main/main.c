@@ -96,35 +96,26 @@ static void lcd_task(void *arg)
     /* Bind platform callbacks before building the UI */
     ui_panel_init(&s_ui_cbs);
 
-    /* Build UI while holding the LVGL lock */
-    vTaskDelay(pdMS_TO_TICKS(100));
-    if (lvgl_port_lock(0)) {
-        ui_panel_build(disp);
-        /* Zigbee may have joined before the overlay existed */
-        if (zb_is_joined()) ui_panel_set_connection_overlay(true, NULL);
-        display_ui_unlock();
-    }
+    /* display_init() left LVGL locked, so no half-built page is ever drawn */
+    ui_panel_build(disp);
+    /* Zigbee may have joined before the overlay existed */
+    if (zb_is_waking())      ui_panel_set_connection_overlay(false, DISPLAY_WAKE_TEXT);
+    else if (zb_is_joined()) ui_panel_set_connection_overlay(true, NULL);
 
     /*
      * Re-apply NVS tile config now that LVGL objects exist.
      * The initial load in app_main ran before display_init() so
      * tile structs had no widget pointers yet.
      */
-    if (lvgl_port_lock(0)) {
-        load_tile_config_from_nvs();
-        display_ui_unlock();
-    }
+    load_tile_config_from_nvs();
 
-    /* Apply startup backlight (respects night mode) */
-    if (g_night_mode) {
-        backlight_set(g_night_brightness);
-        if (lvgl_port_lock(0)) {
-            ui_panel_set_night_mode(true);
-            display_ui_unlock();
-        }
-    } else {
-        backlight_set(g_backlight_level);
-    }
+    /* Draw before lighting up, then apply the startup backlight (respects
+     * night mode). */
+    if (g_night_mode) ui_panel_set_night_mode(true);
+    lv_refr_now(disp);
+    display_ui_unlock();
+    vTaskDelay(pdMS_TO_TICKS(20));   /* let the last DMA transfer finish */
+    backlight_set(g_night_mode ? g_night_brightness : g_backlight_level);
 
     /* Screen-timeout state machine -- never returns */
     display_timeout_task(NULL);

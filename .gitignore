@@ -1,5 +1,7 @@
 # ESP-IDF / firmware build outputs
 firmware/build/
+firmware/build-supermini/
+firmware/build-battery/
 firmware/simulator/build/
 firmware/archive/
 

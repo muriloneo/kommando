@@ -77,11 +77,6 @@ static inline bool screen_is_active(void)
     return s_cbs && s_cbs->is_screen_active ? s_cbs->is_screen_active() : true;
 }
 
-static inline bool screen_is_hw_sleeping(void)
-{
-    return s_cbs && s_cbs->is_screen_hw_sleeping ? s_cbs->is_screen_hw_sleeping() : false;
-}
-
 static inline void notify_screen_touch(void)
 {
     if (s_cbs && s_cbs->on_screen_touch) s_cbs->on_screen_touch();
@@ -175,28 +170,12 @@ static void tile_event_cb(lv_event_t *e)
     lv_event_code_t code = lv_event_get_code(e);
     if (code != LV_EVENT_CLICKED && code != LV_EVENT_LONG_PRESSED) return;
 
-    /* Capture screen state BEFORE waking — the wake call may change it */
-    bool was_active      = screen_is_active();
-    bool was_hw_sleeping = screen_is_hw_sleeping();
-
+    /* On a dimmed or sleeping screen a touch both wakes it and acts. */
     notify_screen_touch();
-
-    /*
-     * Wake behaviour:
-     * - From DIMMED:       first touch only wakes; does NOT toggle.
-     * - From SCREEN_SLEEP: allow the touch to both wake AND toggle.
-     */
-    if (!was_active && !was_hw_sleeping && code != LV_EVENT_LONG_PRESSED) {
-        UI_LOGI(TAG, "Wake tap — tile action suppressed");
-        return;
-    }
 
     if (code == LV_EVENT_LONG_PRESSED) {
         if (finger_drifted()) return;
         if (!t->dimmable) {
-            /* A slow press that woke a dimmed screen must not toggle on
-             * release: by then the screen already counts as active. */
-            if (!was_active && !was_hw_sleeping) t->suppress_next_click = true;
             UI_LOGI(TAG, "Tile[%d] hold ignored: not dimmable", t->id);
             return;
         }

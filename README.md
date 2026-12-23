@@ -153,7 +153,7 @@ Change these in Zigbee2MQTT. The panel remembers them.
 | `night_brightness` | Brightness in night mode, 0-255 | 5 |
 | `deep_sleep` | No effect on the current board: its touch pin cannot wake the chip, so only the screen turns off | Off |
 
-When the screen is only dimmed, the first tap wakes it without switching anything.
+When the screen is only dimmed, tapping a tile wakes it and switches the tile.
 
 ### Blueprint options
 

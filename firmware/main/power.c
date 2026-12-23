@@ -3,7 +3,8 @@
  * power.c — ESP32-C6 deep-sleep prep + wake-cause helpers.
  *
  * KEY ESP32-C6 NOTES:
- *  - LP_IO range for deep-sleep wake is GPIO0..GPIO7. PIN_TOUCH_INT=GPIO4 ✓
+ *  - LP_IO range for deep-sleep wake is GPIO0..GPIO7. PIN_TOUCH_INT is only
+ *    in that range in the battery build (GPIO1); the board uses GPIO20.
  *  - Backlight (GPIO2) is active-low: must be driven HIGH and HELD across
  *    sleep, otherwise LEDC stops and the pin floats causing wake-flash.
  *  - SPI/DC/CS/RST pins are NOT LP_IO; they go HiZ in deep sleep. We
@@ -17,6 +18,7 @@
 #include "led.h"
 
 #include "driver/gpio.h"
+#include "driver/rtc_io.h"
 #include "esp_sleep.h"
 #include "esp_log.h"
 #include "esp_err.h"
@@ -54,6 +56,13 @@ void power_log_wakeup_cause(void)
     else if (causes & (1U << ESP_SLEEP_WAKEUP_UART))     g_wakeup_cause = ESP_SLEEP_WAKEUP_UART;
     else if (causes & (1U << ESP_SLEEP_WAKEUP_ULP))      g_wakeup_cause = ESP_SLEEP_WAKEUP_ULP;
     else                                                 g_wakeup_cause = ESP_SLEEP_WAKEUP_UNDEFINED;
+
+    /* ext1 leaves its pin held and routed to the LP domain: hand it back. */
+    if (rtc_gpio_is_valid_gpio(PIN_TOUCH_INT)) {
+        rtc_gpio_hold_dis(PIN_TOUCH_INT);
+        rtc_gpio_deinit(PIN_TOUCH_INT);
+    }
+
     const char *name = "POWER_ON / RESET";
     switch (g_wakeup_cause) {
     case ESP_SLEEP_WAKEUP_EXT0:     name = "EXT0";     break;
@@ -72,8 +81,8 @@ static void hold_pin_at(gpio_num_t pin, int level)
 {
     /* Drop any driver attachment so we own the pin. */
     gpio_reset_pin(pin);
+    gpio_set_level(pin, level);   /* first, or the pin pulses low */
     gpio_set_direction(pin, GPIO_MODE_OUTPUT);
-    gpio_set_level(pin, level);
     gpio_hold_en(pin);
 }
 
@@ -90,9 +99,16 @@ void power_prepare_deep_sleep(void)
      *    per-pin hold survives deep sleep without a global hold call. */
     hold_pin_at(PIN_LCD_BL, 1);
 
-    /* 3. Internal pull-up on touch INT so it does not float while CST816
-     *    is in low-power and the line is between assert pulses. */
-    gpio_set_pull_mode(PIN_TOUCH_INT, GPIO_PULLUP_ONLY);
+    /* 3. Keep the touch chip out of reset, or it could not wake us. */
+    hold_pin_at(PIN_TOUCH_RST, 1);
+
+    /* 4. Internal pull-up on touch INT so it does not float while CST816
+     *    is in low-power and the line is between assert pulses. The LP
+     *    domain owns the pin during sleep, so set the pull-up there. */
+    rtc_gpio_init(PIN_TOUCH_INT);
+    rtc_gpio_set_direction(PIN_TOUCH_INT, RTC_GPIO_MODE_INPUT_ONLY);
+    rtc_gpio_pulldown_dis(PIN_TOUCH_INT);
+    rtc_gpio_pullup_en(PIN_TOUCH_INT);
 
 #if !SOC_GPIO_SUPPORT_HOLD_SINGLE_IO_IN_DSLP
     /* On SoCs without per-pin deep-sleep hold (not C6), enable the
