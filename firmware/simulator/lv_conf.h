@@ -74,9 +74,14 @@
 #define LV_USE_ANIM     1
 
 /* ============================================================
-   SDL2 DISPLAY + INPUT DRIVER
+   DISPLAY + INPUT DRIVER  (Win32 on Windows, SDL2 elsewhere)
    ============================================================ */
+#ifdef _WIN32
+#define LV_USE_WINDOWS  1
+#define LV_USE_OS       LV_OS_WINDOWS   /* The window has its own thread: lv_lock() must work */
+#else
 #define LV_USE_SDL      1
+#endif
 #define LV_SDL_INCLUDE_PATH     <SDL2/SDL.h>
 /* Use software rendering (no GPU/OpenGL dependency) */
 #define LV_SDL_RENDER_MODE      LV_DISPLAY_RENDER_MODE_PARTIAL

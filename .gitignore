@@ -1,5 +1,6 @@
 # ESP-IDF / firmware build outputs
 firmware/build/
+firmware/simulator/build/
 firmware/archive/
 
 # Tooling + local environments
