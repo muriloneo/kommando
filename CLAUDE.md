@@ -10,14 +10,14 @@ Open-source smart-home control hardware for Home Assistant, brand "Styr Lab". Tw
 - `firmware/` ESP-IDF 6.0 firmware, LVGL 9.5.0, esp-zigbee-lib 1.6.8. `main/ui/` is the UI module, `simulator/` the PC simulator, `host_test/` pure-C tests.
 - `z2m-converter/kommando_nano.js`, `home-assistant-blueprint/kommando_panel.yaml`
 - `docs/hardware/README.md` verified board wiring. Read it before any pin question. Do not re-derive it.
-- `ki-kad/` board files. The current board is the 3rd revision (2026-03-29).
+- `ki-kad/` board files. **Local only, never commit them or any other PCB design.** The current board is the 3rd revision (2026-03-29).
 - `history/` imported Hermes and ChatGPT history. **Local only, never commit it: this repo is public.** Start with `history/PROJECT-CONTEXT.md` for state and decisions, and `history/INDEX.md` to find a conversation. Search it with grep before asking about past decisions.
 
 ## Pins (current board, match `firmware/main/config.h`)
 
 LCD: MOSI 7, CLK 6, CS 3, DC 10, RST 11, BL 2 (active low). Touch: SDA 4, SCL 5, INT 20, RST 19. LED 15. Button 0. USB D-/D+ 12/13.
 
-`firmware/repo-context.md` (generated, not in git) and `firmware/easyeda.json` describe an older design and are wrong for this board. Older chats in `history/` repeat it. The net labels on U4 pads 4/5 and 13/14 are crossed; the copper is right.
+`firmware/repo-context.md` (generated, not in git) and `ki-kad/easyeda.json` (local only) describe an older design and are wrong for this board. Older chats in `history/` repeat it. The net labels on U4 pads 4/5 and 13/14 are crossed; the copper is right.
 
 ## Rules the owner has set
 

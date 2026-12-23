@@ -120,7 +120,7 @@
     "provenance.py": {
       "sha256": "b94428063012a629a002d4eb9b2f316e4e72944e6a4acd18fe07da53e985ede5",
       "bytes": 1841,
-      "answers": "trace firmware/easyeda.json netlist vs current board (README table origin)",
+      "answers": "trace ki-kad/easyeda.json netlist vs current board (README table origin)",
       "tool": "docs/hardware/tools/provenance.py"
     },
     "config_h_diff.py": {
