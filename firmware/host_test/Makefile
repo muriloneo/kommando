@@ -57,7 +57,8 @@ LVGL_SRC  := $(shell find $(LVGL_DIR)/src -name '*.c')
 LVGL_OBJ  := $(patsubst $(LVGL_DIR)/src/%.c,$(BUILD)/lvgl/%.o,$(LVGL_SRC))
 UI_CONF   := ui_lv_conf/lv_conf.h
 UI_INC    := -Iui_lv_conf -I$(LVGL_DIR) -I../main/ui
-UI_SRC    := test_ui_panel.c ../main/ui/ui_panel.c ../main/ui/ui_state.c ../main/ui/ui_theme.c
+UI_SRC    := test_ui_panel.c ../main/ui/ui_panel.c ../main/ui/ui_state.c ../main/ui/ui_theme.c \
+             $(wildcard ../main/ui/fonts/*.c)
 
 ui: $(BUILD)/test_ui_panel
 	$<

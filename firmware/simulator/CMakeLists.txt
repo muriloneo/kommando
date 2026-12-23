@@ -29,6 +29,11 @@ add_executable(kommando_sim
     ../main/ui/ui_panel.c
     ../main/ui/ui_state.c
     ../main/ui/ui_theme.c
+    ../main/ui/fonts/ui_font_12.c
+    ../main/ui/fonts/ui_font_14.c
+    ../main/ui/fonts/ui_font_18.c
+    ../main/ui/fonts/ui_font_36.c
+    ../main/ui/fonts/ui_font_icons.c
     ${LVGL_SOURCES}
 )
 
