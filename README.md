@@ -1,235 +1,193 @@
-# Kommando Nano (ESP32-C6 Zigbee Touch Panel)
+# Kommando Nano
 
-Open-source firmware + integrations for a 6-tile Zigbee wall panel based on **ESP32-C6**, including:
+An open-source Zigbee touch panel for Home Assistant, by Styr Lab. Six tiles on a 1.9" screen,
+running on an ESP32-C6 and connected through Zigbee2MQTT. No Wi-Fi and no cloud.
 
-- ESP-IDF firmware
-- Zigbee2MQTT external converter
-- Home Assistant blueprint automation
+![Four panel screens: Daylight layout, Slide layout, dimmer and settings](assets/images/kommando-screens.png)
 
----
+> [!NOTE]
+> The screens above come from the simulator. The new design and the current pin map compile and
+> pass the tests, but have not been confirmed on the real board yet.
 
-## What this project does
+[Buy the parts](#hardware) · [Install](#install) · [Use it](#using-the-panel) · [Develop](#development) · [Support the project ☕](#support-the-project-)
 
-- 6 touch tiles with per-tile icon/name/entity mapping
-- Bidirectional state sync:
-  - Panel tap/slider -> Home Assistant entity
-  - Home Assistant change -> panel visual state
-- Dimmer support per tile (for light domains)
-- Runtime settings over Zigbee custom cluster `0xFC11`:
-  - backlight
-  - screen timeout
-  - dim level
-  - night mode / night brightness
-  - deep sleep / sleep timeout
+## What it does
 
----
+- **Six tiles**, each with its own name, icon and Home Assistant entity: light, switch, fan or cover.
+- **Stays in sync both ways.** Tap a tile and the entity changes; change the entity and the tile follows.
+- **Dims lights.** Hold a dimmable tile to open a large slider.
+- **Two layouts**, chosen on the panel: *Daylight* shows cards, *Slide* shows bars filled to each light's brightness.
+- **Night mode** with dark colours and its own brightness.
+- **Configured from Home Assistant** with a blueprint, so there is nothing to edit in the firmware.
 
-## Repository layout
+<img src="assets/images/kommando-night.png" alt="Both layouts in night mode" width="390">
 
-- `firmware/` - ESP-IDF firmware project root
-- `z2m-converter/kommando_nano.js` - Zigbee2MQTT external converter
-- `home-assistant-blueprint/kommando_panel.yaml` - Home Assistant blueprint
-- `assets/images/` - screenshots / visuals TODO
-- `assets/videos/` - demo videos TODO
+## Hardware
 
----
+| Part | What to get | Link |
+|---|---|---|
+| MCU board | ESP32-C6 | [AliExpress (affiliate)](https://s.click.aliexpress.com/e/_c3c6hznv) |
+| Screen and touch | 1.9" ST7789 LCD, 172x320, with CST816S touch | [AliExpress (affiliate)](https://s.click.aliexpress.com/e/_c4EcqUaF) |
+| Status LED | WS2812 | |
+| Button | Any push button, to GND | |
 
-## Requirements
+The AliExpress links are affiliate links: buying through them supports the project.
 
-### Hardware
+You also need a USB cable, a Zigbee coordinator with [Zigbee2MQTT](https://www.zigbee2mqtt.io/) and
+[Home Assistant](https://www.home-assistant.io/).
 
-- ESP32-C6 based panel (ST7789 + CST816S)
-- MCU board (AliExpress Affiliate link): https://s.click.aliexpress.com/e/_c3c6hznv
-- 1.9-inch LCD + touch (ST7789 170x320, AliExpress Affiliate link): https://s.click.aliexpress.com/e/_c4EcqUaF
-- USB cable and serial access
-- Zigbee coordinator with Zigbee2MQTT
-- Home Assistant (recommended)
+<details>
+<summary><b>Wiring</b></summary>
 
-### Software
+Contact numbers are those of the screen's 20-contact ribbon.
 
-- ESP-IDF v6.0-beta2
-- Python 3.10+
-- Node.js 18+
-- Zigbee2MQTT
+| Signal | Ribbon contact | ESP32-C6 |
+|---|---|---|
+| 3V3 | 1 | 3V3 |
+| LCD backlight (active low) | 2 | GPIO2 |
+| GND | 3 | GND |
+| LCD SCLK | 4 | GPIO6 |
+| LCD MOSI | 5 | GPIO7 |
+| LCD DC | 7 | GPIO10 |
+| LCD RST | 8 | GPIO11 |
+| LCD CS | 9 | GPIO3 |
+| Touch SCL | 13 | GPIO5 |
+| Touch SDA | 14 | GPIO4 |
+| Touch INT | 15 | GPIO20 |
+| Touch RST | 16 | GPIO19 |
+| WS2812 data | - | GPIO15 |
+| Button (active low) | - | GPIO0 |
 
----
+The pins are set in [`firmware/main/config.h`](firmware/main/config.h). How they were verified is in
+[`docs/hardware/README.md`](docs/hardware/README.md).
 
-## Installation (firmware + Z2M + HA)
+</details>
 
-### 1) Build firmware
+## Install
 
-From repo root, open ESP-IDF shell and run:
+### 1. Flash the firmware
+
+With [ESP-IDF 6.0](https://docs.espressif.com/projects/esp-idf/en/v6.0/esp32c6/get-started/index.html) installed:
 
 ```bash
-cd firmware
+git clone https://github.com/muriloneo/kommando.git
+cd kommando/firmware
 idf.py build
 idf.py flash monitor
 ```
 
-### Optional: flash prebuilt release binary
+**Updating without building:** download `kommando.bin` from the
+[releases page](https://github.com/muriloneo/kommando/releases). It is only the application, so the
+board needs this project's bootloader and partition table already, from one `idf.py flash`.
 
-If you prefer no local build, flash the prebuilt binary:
+```bash
+esptool --chip esp32c6 write-flash 0x20000 kommando.bin
+```
 
-- Binary path in repo: `firmware/releases/kommando_webflash.bin`
-- Web flasher: https://web.esphome.io/
+### 2. Add the Zigbee2MQTT converter
 
-### 2) Install Zigbee2MQTT converter
+Copy [`z2m-converter/kommando_nano.js`](z2m-converter/kommando_nano.js) to
+`<zigbee2mqtt data>/external_converters/` and restart Zigbee2MQTT.
 
-Copy:
-
-- From: `z2m-converter/kommando_nano.js`
-- To: `<z2m-data>/external_converters/kommando_nano.js`
-
-Then in Zigbee2MQTT `configuration.yaml`:
+Zigbee2MQTT 1.x also needs this in `configuration.yaml`; version 2 loads the folder by itself:
 
 ```yaml
 external_converters:
   - kommando_nano.js
 ```
 
-Restart Zigbee2MQTT.
+### 3. Pair the panel
 
-### 3) Pair device
+1. Allow joining in Zigbee2MQTT.
+2. Hold the panel's button for 5 seconds, then release it.
+3. The panel appears as `Kommando_Nano`.
 
-- Enable permit-join in Zigbee2MQTT
-- Hold panel hardware button for 5 seconds (pair mode)
-- Confirm model appears as `Kommando_Nano`
+### 4. Import the blueprint
 
-### 4) Import Home Assistant blueprint
+[![Import the blueprint into Home Assistant](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fraw.githubusercontent.com%2Fmuriloneo%2Fkommando%2Fmain%2Fhome-assistant-blueprint%2Fkommando_panel.yaml)
 
-- Local file: `home-assistant-blueprint/kommando_panel.yaml`
+Create an automation from it and set:
 
-Direct import link (fixed):
+- **Panel MQTT Topic:** `zigbee2mqtt/` followed by the panel's name in Zigbee2MQTT.
+- **Each tile:** its icon, name and entity.
 
-- https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https://raw.githubusercontent.com/muriloneo/kommando/main/home-assistant-blueprint/kommando_panel.yaml
+Tap a tile to check that the entity changes, then change the entity in Home Assistant and watch the tile.
 
-After import, create an automation instance and map entities for each tile.
+## Using the panel
 
-### 5) Validate end-to-end
+| To | Do this |
+|---|---|
+| Turn something on or off | Tap its tile |
+| Dim a light | Hold its tile, then drag |
+| Change the screen brightness | Tap the top bar |
+| Open settings and pick a layout | Hold the top bar, or swipe up from the bottom edge |
+| Pair again | Hold the button for 5 seconds, then release |
+| Factory reset the Zigbee connection | Hold the button for 10 seconds, then release |
 
-- Tap tile -> HA entity changes
-- Change HA entity -> panel tile state updates
-- Long press / dim gesture -> brightness updates
+By default the screen dims after 30 seconds and turns off after 5 minutes. When it is only dimmed, the
+first tap wakes it without switching anything.
 
----
+These settings are available in Zigbee2MQTT and through the blueprint:
 
-## Copy map (exact deploy paths)
+| Setting | Meaning |
+|---|---|
+| `backlight` | Screen brightness, 0-255 |
+| `screen_timeout` | Seconds until the screen dims, 0 = never |
+| `dim_level` | Brightness while dimmed, 0-255 |
+| `night_mode`, `night_brightness` | Dark colours and their brightness, 0-255 |
+| `sleep_timeout` | Seconds until the screen turns off, 0 = never |
+| `deep_sleep` | No effect on the current board: its touch pin cannot wake the chip, so only the screen turns off |
 
-### Zigbee2MQTT
+## Development
 
-- Copy: `z2m-converter/kommando_nano.js`
-- Destination: `<z2m-data>/external_converters/kommando_nano.js`
-- Config (`configuration.yaml`):
+| Folder | Contents |
+|---|---|
+| [`firmware/`](firmware) | ESP-IDF firmware. The interface is in `main/ui/` and uses LVGL |
+| [`firmware/simulator/`](firmware/simulator) | The real interface in a window on your PC |
+| [`firmware/host_test/`](firmware/host_test) | Tests in plain C, no hardware needed |
+| [`z2m-converter/`](z2m-converter) | Zigbee2MQTT converter |
+| [`home-assistant-blueprint/`](home-assistant-blueprint) | Home Assistant blueprint |
+| [`docs/hardware/`](docs/hardware) | Verified wiring |
 
-```yaml
-external_converters:
-  - kommando_nano.js
+**Simulator.** Needs CMake and a C compiler: Visual Studio Build Tools on Windows, or SDL2 on Linux and macOS.
+
+```bash
+cmake -S firmware/simulator -B firmware/simulator/build
+cmake --build firmware/simulator/build
 ```
 
-### Home Assistant
+Start `kommando_sim` from the build folder (`Debug\kommando_sim.exe` on Windows). Click to touch, and press
+`S` for settings, `N` for night mode or `C` for the connection screen.
 
-- Blueprint file: `home-assistant-blueprint/kommando_panel.yaml`
-- Import into Blueprints and create automation from it
+**Tests.** On Linux or WSL with `gcc` and `make`:
 
-### Firmware
+```bash
+make -C firmware/host_test -j4 check
+```
 
-- Build from `firmware/`
-- Flash using `idf.py flash monitor`
+GitHub Actions runs the tests and builds the firmware on every push.
 
----
-
-## Hardware summary
-
-| Component | Part | Notes |
-|---|---|---|
-| MCU | ESP32-C6 | Zigbee 802.15.4 firmware. AliExpress Affiliate link: https://s.click.aliexpress.com/e/_c3c6hznv |
-| LCD | ST7789 | 172x320 over SPI. AliExpress Affiliate link (1.9" LCD + touch module): https://s.click.aliexpress.com/e/_c4EcqUaF |
-| Touch | CST816S | I2C capacitive touch. Same AliExpress Affiliate link as LCD module: https://s.click.aliexpress.com/e/_c4EcqUaF |
-| RGB LED | WS2812 | status/pairing feedback |
-| Button | GPIO9 | pairing/reset actions |
-
-Pin map is in headers under `firmware/main/`.
-
-### Wiring (FPC cable pins -> ESP32-C6 GPIO)
-
-#### Display (ST7789)
-
-- Pin 3 (Orange) -> GPIO7
-- Pin 4 (Green) -> GPIO6
-- Pin 5 (Blue) -> GPIO10
-- Pin 6 (Purple) -> GPIO11
-- Pin 7 (Gray) -> GPIO3
-- Pin 8 (Orange) -> GPIO2
-
-#### Touch (CST816S)
-
-- Pin 9 (Green) -> GPIO0
-- Pin 10 (Blue) -> GPIO1
-- Pin 11 (Purple) -> GPIO20
-- Pin 12 (Gray) -> GPIO19
-
----
-
-## OTA (WIP)
-
-OTA is currently **WIP** for end-to-end production rollout.
-
-Current status:
-
-- Zigbee OTA client logic is implemented in firmware.
-- OTA packaging helper exists (`tools/build_and_package_ota.py` and `tools/build_and_package_ota.ps1`).
-- Duplicate target/version publish attempts are ignored gracefully.
-- Runtime OTA errors are handled gracefully (abort/reset state, no hard crash flow).
-
-Reference docs:
-
-- `firmware/releases/README_OTA.md`
-- `firmware/releases/OTA_EXPECTATIONS.md`
-- `firmware/releases/OTA_PIPELINE.md`
-
----
-
-## Device identity
-
-- Manufacturer: `Kommando`
-- Model: `Kommando_Nano`
-
-Legacy fingerprints remain in converter for older flashed units.
-
----
+**Updates over Zigbee (OTA)** are in progress: the firmware and packaging tools support them, but they are
+not ready for everyday use. See [`firmware/releases/README_OTA.md`](firmware/releases/README_OTA.md).
 
 ## Troubleshooting
 
-- Converter not detected: verify `external_converters` path and restart Zigbee2MQTT.
-- Blueprint imported but no action: verify MQTT topic and entity mapping.
-- Startup sync issues: inspect `.../debug` topic payloads.
-- PowerShell `@flash_args` issue: run flash command from `firmware/build` with explicit merge arguments.
+- **The panel shows as unsupported in Zigbee2MQTT:** check that the converter is in `external_converters/`, then restart.
+- **Taps do nothing in Home Assistant:** check the MQTT topic in the automation. It must match the panel's name exactly.
+- **Tiles do not match after a restart:** look at the messages on the panel's `/debug` MQTT topic.
 
----
+Still stuck? [Open an issue](https://github.com/muriloneo/kommando/issues).
 
 ## Support the project ☕
 
-If this project helps you, you can support development here:
+If Kommando is useful to you, you can support its development:
 
-- https://buymeacoffee.com/kommando
+**[buymeacoffee.com/kommando](https://buymeacoffee.com/kommando)**
 
-QR code:
-
-<img src="assets/images/buymeacoffee_kommando_qr.png" alt="Buy Me a Coffee QR" width="165" />
-
----
+<a href="https://buymeacoffee.com/kommando"><img src="assets/images/buymeacoffee_kommando_qr.png" alt="Buy Me a Coffee QR code" width="165"></a>
 
 ## License
 
-This project is licensed under the **GNU General Public License v3.0**.
-
-See `LICENSE` for details.
-
----
-
-## TODO
-
-- [ ] Fix link for importing blueprint directly
-- [ ] OTA (WIP) -> complete production validation and rollout docs
-- [x] Add GitHub pipeline for releases (`.github/workflows/ota-release.yml`)
-
+[GNU General Public License v3.0](LICENSE). The interface uses the
+[Inter](firmware/main/ui/fonts/OFL.txt) font (SIL Open Font License) and
+[Tabler Icons](firmware/main/ui/fonts/TABLER-LICENSE.txt) (MIT).
