@@ -57,7 +57,7 @@ static int impl_get_backlight_pct(void)
 static void impl_brightness_apply(uint8_t pct)
 {
     g_backlight_level = (uint8_t)((pct * 255) / 100);
-    backlight_set(g_backlight_level);
+    if (g_screen_active) backlight_set(g_backlight_level);
 }
 
 static void impl_brightness_report(uint8_t pct)

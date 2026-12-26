@@ -118,11 +118,18 @@ void screen_wake(void)
 {
     s_last_touch_tick = xTaskGetTickCount();
 
+    /* The LCD needs time to wake: the timeout task lights it when it is ready */
+    if (g_screen_hw_sleeping) {
+        display_wake_timeout_task();
+        return;
+    }
+
     /* If screen is dimmed, immediately restore user backlight to avoid flicker */
     if (!g_screen_active) {
         uint8_t target_level = g_night_mode ? g_night_brightness : g_backlight_level;
         backlight_set(target_level);
         g_screen_active = true;
+        display_wake_timeout_task();
     }
 }
 

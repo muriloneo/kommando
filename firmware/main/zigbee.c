@@ -176,6 +176,8 @@ static void ui_set_connection_state(bool connected, const char *msg)
     s_waking = false;
 
     if (!g_lvgl_ready) return;
+    /* Every write from Home Assistant comes through here */
+    if (connected && ui_panel_is_connected()) return;
     if (lvgl_port_lock(0)) {
         ui_panel_set_connection_overlay(connected, msg);
         display_ui_unlock();
@@ -570,7 +572,7 @@ void zb_report_backlight_level(uint8_t level)
     /* Update local state + persist */
     g_backlight_level = level;
     s_attr_backlight  = level;
-    backlight_set(level);
+    if (g_screen_active) backlight_set(level);
     save_setting_u8(NVS_KEY_BACKLIGHT, level);
 
     /* Update attribute value and report to coordinator */

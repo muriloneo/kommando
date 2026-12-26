@@ -61,6 +61,8 @@ volatile bool g_screen_hw_sleeping = false;
 static esp_lcd_panel_io_handle_t s_lcd_io   = NULL;
 static esp_lcd_panel_handle_t    s_lcd_panel = NULL;
 
+static TaskHandle_t s_timeout_task = NULL;
+
 /* Settings globals defined in zigbee.c, read here for timeout checks */
 extern uint16_t g_screen_timeout_sec;
 extern uint8_t  g_dim_level;
@@ -234,18 +236,36 @@ lv_display_t *display_init(void)
 #define ST7789_CMD_SLPIN   0x10
 #define ST7789_CMD_SLPOUT  0x11
 
+#define LCD_SLEEP_GAP_MS   130      /* 120 ms from SLPIN to SLPOUT, plus one tick */
+
+static TickType_t s_slpin_tick;
+
+/* The panel IO is not safe to use while LVGL draws from its own task, so the
+ * commands go out under the LVGL lock. The caller holds it here. */
 static void lcd_enter_sleep(void)
 {
     if (s_lcd_panel) esp_lcd_panel_disp_on_off(s_lcd_panel, false); /* DISPOFF */
     if (s_lcd_io)    esp_lcd_panel_io_tx_param(s_lcd_io, ST7789_CMD_SLPIN, NULL, 0);
+    s_slpin_tick = xTaskGetTickCount();
     ESP_LOGI(TAG, "LCD HW sleep (SLPIN)");
 }
 
 static void lcd_exit_sleep(void)
 {
+    /* A touch can land right after SLPIN */
+    TickType_t asleep = xTaskGetTickCount() - s_slpin_tick;
+    if (asleep < pdMS_TO_TICKS(LCD_SLEEP_GAP_MS)) {
+        vTaskDelay(pdMS_TO_TICKS(LCD_SLEEP_GAP_MS) - asleep);
+    }
+
+    lvgl_port_lock(0);
     if (s_lcd_io)    esp_lcd_panel_io_tx_param(s_lcd_io, ST7789_CMD_SLPOUT, NULL, 0);
-    vTaskDelay(pdMS_TO_TICKS(120));  /* ST7789 needs 120 ms after SLPOUT */
+    vTaskDelay(pdMS_TO_TICKS(20));   /* no command, so no drawing, for 5 ms */
+    lvgl_port_unlock();
+    vTaskDelay(pdMS_TO_TICKS(110));  /* ST7789 needs 120 ms after SLPOUT */
+    lvgl_port_lock(0);
     if (s_lcd_panel) esp_lcd_panel_disp_on_off(s_lcd_panel, true);  /* DISPON  */
+    lvgl_port_unlock();
     ESP_LOGI(TAG, "LCD HW wake (SLPOUT)");
 }
 
@@ -253,19 +273,18 @@ static void lcd_exit_sleep(void)
  * C6-native LP_IO API path is shared with any future wake sources. */
 
 /* Arms the touch wake-up and leaves the wake screen in the LCD, which keeps its
- * picture. LVGL stays locked, so nothing draws over it before we sleep. */
+ * picture. The caller holds the LVGL lock, so nothing draws over it before we
+ * sleep. */
 static bool deep_sleep_prepare(void)
 {
     if (!power_enable_touch_wakeup()) {
         ESP_LOGW(TAG, "Deep sleep skipped: wake source config failed");
         return false;
     }
-    if (lvgl_port_lock(0)) {
-        ui_panel_hide_dimmer();
-        ui_panel_set_connection_overlay(false, DISPLAY_WAKE_TEXT);
-        lv_refr_now(NULL);
-        vTaskDelay(pdMS_TO_TICKS(20));   /* last DMA transfer */
-    }
+    ui_panel_hide_dimmer();
+    ui_panel_set_connection_overlay(false, DISPLAY_WAKE_TEXT);
+    lv_refr_now(NULL);
+    vTaskDelay(pdMS_TO_TICKS(20));   /* last DMA transfer */
     return true;
 }
 
@@ -276,6 +295,16 @@ static void deep_sleep_enter(uint32_t idle_s)
     esp_deep_sleep_start();
 }
 
+void display_wake_timeout_task(void)
+{
+    if (s_timeout_task) xTaskNotifyGive(s_timeout_task);
+}
+
+static uint8_t awake_level(void)
+{
+    return g_night_mode ? g_night_brightness : g_backlight_level;
+}
+
 void display_timeout_task(void *arg)
 {
     bool           sleep_after_ota = false;
@@ -283,12 +312,14 @@ void display_timeout_task(void *arg)
     TickType_t     last_seen    = xTaskGetTickCount();
     g_screen_active = true;
     g_screen_hw_sleeping = false;
+    s_timeout_task = xTaskGetCurrentTaskHandle();
 
     /* Wait until backlight is fully ready (display_init() may still be settling) */
     vTaskDelay(pdMS_TO_TICKS(500));
 
     while (1) {
-        vTaskDelay(pdMS_TO_TICKS(SLEEP_CHECK_INTERVAL_MS));
+        /* A touch on a dimmed or sleeping screen ends the wait early */
+        ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(SLEEP_CHECK_INTERVAL_MS));
 
         /* Read the touch tick once, before "now": a touch landing mid-loop must
          * neither be missed nor make the idle time wrap around. */
@@ -297,7 +328,6 @@ void display_timeout_task(void *arg)
         TickType_t idle   = now - touch;
         uint32_t   idle_s = (uint32_t)(idle / configTICK_RATE_HZ);
 
-        uint8_t  target_level = g_night_mode ? g_night_brightness : g_backlight_level;
         uint16_t screen_to    = g_screen_timeout_sec;
         uint16_t sleep_to     = g_sleep_timeout_sec;
 
@@ -318,7 +348,7 @@ void display_timeout_task(void *arg)
         case SCREEN_DIMMED:
             /* Touch detected — wake back up */
             if (next == SCREEN_ACTIVE) {
-                backlight_set(target_level);
+                backlight_set(awake_level());
                 state = SCREEN_ACTIVE;
                 g_screen_active = true;
                 g_screen_hw_sleeping = false;
@@ -326,15 +356,23 @@ void display_timeout_task(void *arg)
                 break;
             }
             if (next == SCREEN_SLEEP) {
+                /* screen_wake() runs under the LVGL lock: with it held, no touch
+                 * lands between this check and the end of the transition. */
+                lvgl_port_lock(0);
+                if (s_last_touch_tick != touch) {   /* the next pass handles it */
+                    lvgl_port_unlock();
+                    break;
+                }
+                g_screen_hw_sleeping = true;   /* from here only this task lights the screen */
                 backlight_set(0);
                 sleep_after_ota = g_deep_sleep_enabled && zb_ota_in_progress();
                 bool deep = g_deep_sleep_enabled && !sleep_after_ota && deep_sleep_prepare();
                 lcd_enter_sleep();             /* DISPOFF + SLPIN → ~10 µA LCD power */
                 state = SCREEN_SLEEP;
-                g_screen_hw_sleeping = true;
                 ESP_LOGI(TAG, "Screen off (sleep, idle %us)", idle_s);
 
                 if (deep) deep_sleep_enter(idle_s);
+                lvgl_port_unlock();
                 if (sleep_after_ota) ESP_LOGI(TAG, "Deep sleep waits for the OTA transfer");
             }
             break;
@@ -343,15 +381,19 @@ void display_timeout_task(void *arg)
             /* Any touch wakes screen */
             if (next == SCREEN_ACTIVE) {
                 lcd_exit_sleep();              /* SLPOUT + 120 ms + DISPON */
-                backlight_set(target_level);
                 state = SCREEN_ACTIVE;
-                g_screen_active = true;
                 g_screen_hw_sleeping = false;
+                g_screen_active = true;
+                backlight_set(awake_level());  /* read now: it may have changed meanwhile */
                 ESP_LOGI(TAG, "Screen woken from sleep");
             } else if (sleep_after_ota && !zb_ota_in_progress()) {
                 /* The transfer was lost (a finished one restarts the chip) */
                 sleep_after_ota = false;
-                if (g_deep_sleep_enabled && deep_sleep_prepare()) deep_sleep_enter(idle_s);
+                lvgl_port_lock(0);
+                if (s_last_touch_tick == touch && g_deep_sleep_enabled && deep_sleep_prepare()) {
+                    deep_sleep_enter(idle_s);
+                }
+                lvgl_port_unlock();
             }
             break;
         }

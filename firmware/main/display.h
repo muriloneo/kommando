@@ -53,6 +53,12 @@ extern volatile bool g_lvgl_ready;
 void display_ui_unlock(void);
 
 /**
+ * Make display_timeout_task() look at the last touch now, not at its next poll.
+ * It lights a sleeping screen once the LCD is ready.
+ */
+void display_wake_timeout_task(void);
+
+/**
  * Screen-timeout monitor task (long-running FreeRTOS task).
  * Dims the backlight after SCREEN_TIMEOUT_DEFAULT_SEC seconds of inactivity,
  * then turns off according to g_screen_timeout_sec / g_dim_level settings.
