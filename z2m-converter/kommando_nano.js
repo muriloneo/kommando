@@ -16,6 +16,9 @@ const ATTR_NIGHT_BL = 0x0014;
 const ATTR_DEEP_SLEEP = 0x0015;
 const ATTR_SLEEP_TIMEOUT = 0x0016;
 
+/* Text bytes the firmware's command buffer holds (s_cmd_buffer in zigbee.c) */
+const UI_CMD_MAX_BYTES = 63;
+
 const ZCL_BOOLEAN = 0x10;
 const ZCL_UINT8 = 0x20;
 const ZCL_UINT16 = 0x21;
@@ -44,6 +47,15 @@ function encodeCharStr(str) {
     /* The length prefix counts bytes: accented characters take more than one. */
     const data = Buffer.from(String(str), 'utf8');
     return Buffer.concat([Buffer.from([data.length]), data]);
+}
+
+/* Shorten to maxBytes of UTF-8 without splitting a character. */
+function truncateUtf8(str, maxBytes) {
+    const data = Buffer.from(String(str), 'utf8');
+    if (data.length <= maxBytes) return String(str);
+    let end = maxBytes;
+    while (end > 0 && (data[end] & 0xC0) === 0x80) end--;
+    return data.toString('utf8', 0, end);
 }
 
 function parseTileIndexFromUiCmd(uiCmd) {
@@ -215,6 +227,7 @@ const tzLocal = {
     ui_cmd: {
         key: ['ui_cmd'],
         convertSet: async (entity, key, value) => {
+            value = truncateUtf8(value, UI_CMD_MAX_BYTES);
             await entity.write(UI_CLUSTER, {
                 [ATTR_PAYLOAD]: {value: encodeCharStr(value), type: ZCL_CHARSTR},
             }, {disableDefaultResponse: true});
