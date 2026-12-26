@@ -5,6 +5,7 @@
  * KEY ESP32-C6 NOTES:
  *  - LP_IO range for deep-sleep wake is GPIO0..GPIO7. PIN_TOUCH_INT is only
  *    in that range in the battery build (GPIO1); the board uses GPIO20.
+ *    PIN_BUTTON is in it on the board (GPIO0), not on the Super Mini (GPIO9).
  *  - Backlight (GPIO2) is active-low: must be driven HIGH and HELD across
  *    sleep, otherwise LEDC stops and the pin floats causing wake-flash.
  *  - Pins that are not held go HiZ in deep sleep. LCD CS and RST are held
@@ -47,6 +48,23 @@ bool power_woke_from_deep_sleep(void)
     }
 }
 
+static void release_wake_pin(gpio_num_t pin)
+{
+    if (!rtc_gpio_is_valid_gpio(pin)) return;
+    rtc_gpio_hold_dis(pin);
+    rtc_gpio_deinit(pin);
+}
+
+/* The LP domain owns the pin during sleep, so set the pull-up there. */
+static void pull_up_wake_pin(gpio_num_t pin)
+{
+    if (!rtc_gpio_is_valid_gpio(pin)) return;
+    rtc_gpio_init(pin);
+    rtc_gpio_set_direction(pin, RTC_GPIO_MODE_INPUT_ONLY);
+    rtc_gpio_pulldown_dis(pin);
+    rtc_gpio_pullup_en(pin);
+}
+
 void power_log_wakeup_cause(void)
 {
     /* IDF v6 returns a bitmap; convert to first matching cause for logging. */
@@ -60,11 +78,9 @@ void power_log_wakeup_cause(void)
     else if (causes & (1U << ESP_SLEEP_WAKEUP_ULP))      g_wakeup_cause = ESP_SLEEP_WAKEUP_ULP;
     else                                                 g_wakeup_cause = ESP_SLEEP_WAKEUP_UNDEFINED;
 
-    /* ext1 leaves its pin held and routed to the LP domain: hand it back. */
-    if (rtc_gpio_is_valid_gpio(PIN_TOUCH_INT)) {
-        rtc_gpio_hold_dis(PIN_TOUCH_INT);
-        rtc_gpio_deinit(PIN_TOUCH_INT);
-    }
+    /* ext1 leaves its pins held and routed to the LP domain: hand them back. */
+    release_wake_pin(PIN_TOUCH_INT);
+    release_wake_pin(PIN_BUTTON);
 
     const char *name = "POWER_ON / RESET";
     switch (g_wakeup_cause) {
@@ -114,12 +130,10 @@ void power_prepare_deep_sleep(void)
     hold_pin_at(PIN_LCD_RST, 1);
 
     /* 5. Internal pull-up on touch INT so it does not float while CST816
-     *    is in low-power and the line is between assert pulses. The LP
-     *    domain owns the pin during sleep, so set the pull-up there. */
-    rtc_gpio_init(PIN_TOUCH_INT);
-    rtc_gpio_set_direction(PIN_TOUCH_INT, RTC_GPIO_MODE_INPUT_ONLY);
-    rtc_gpio_pulldown_dis(PIN_TOUCH_INT);
-    rtc_gpio_pullup_en(PIN_TOUCH_INT);
+     *    is in low-power and the line is between assert pulses. Same for
+     *    the button: without one wired, a floating pin would wake us. */
+    pull_up_wake_pin(PIN_TOUCH_INT);
+    pull_up_wake_pin(PIN_BUTTON);
 
 #if !SOC_GPIO_SUPPORT_HOLD_SINGLE_IO_IN_DSLP
     /* On SoCs without per-pin deep-sleep hold (not C6), enable the
@@ -138,10 +152,14 @@ bool power_enable_touch_wakeup(void)
 
     /* On C6 in IDF v6.0, ext1 (LP_IO) is the public path for deep-sleep
      * GPIO wake. The level-low option corresponds to CST816 INT pulse. */
-    esp_err_t err = esp_sleep_enable_ext1_wakeup((1ULL << PIN_TOUCH_INT),
-                                                 ESP_EXT1_WAKEUP_ANY_LOW);
+    uint64_t pins = 1ULL << PIN_TOUCH_INT;
+    bool button = esp_sleep_is_valid_wakeup_gpio(PIN_BUTTON);
+    if (button) pins |= 1ULL << PIN_BUTTON;   /* active low too */
+
+    esp_err_t err = esp_sleep_enable_ext1_wakeup(pins, ESP_EXT1_WAKEUP_ANY_LOW);
     if (err == ESP_OK) {
-        ESP_LOGI(TAG, "Wake source: ext1 GPIO%d ANY_LOW", (int)PIN_TOUCH_INT);
+        ESP_LOGI(TAG, "Wake source: ext1 touch GPIO%d%s ANY_LOW", (int)PIN_TOUCH_INT,
+                 button ? " and button" : "");
         return true;
     }
     ESP_LOGE(TAG, "Failed to register wake source: %s", esp_err_to_name(err));
