@@ -191,7 +191,7 @@ mosquitto_pub -t zigbee2mqtt/Kommando_Nano/ota_update/update -m '{"force": true}
 |------------|---------|-------------|
 | `CONFIG_KOMMANDO_OTA_IMAGE_TYPE` | `0x1011` | Must match OTA image and Z2M index |
 | `CONFIG_KOMMANDO_OTA_HW_VERSION` | `0x0101` | Hardware version for optional server filtering |
-| `CONFIG_KOMMANDO_OTA_QUERY_INTERVAL_MIN` | `60` | Minutes between periodic image queries |
+| `CONFIG_KOMMANDO_OTA_QUERY_INTERVAL_MIN` | `60` | Minutes between periodic image queries. A panel that wakes from deep sleep asks on every 20th wake only |
 | `CONFIG_KOMMANDO_OTA_MAX_DATA_SIZE` | `223` | Block size per OTA transfer chunk (max 223) |
 
 ---
