@@ -34,6 +34,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
+#include "esp_attr.h"
 #include "esp_log.h"
 #include "esp_err.h"
 #include "esp_check.h"
@@ -95,6 +96,7 @@ static uint16_t   s_ready_report_count = 0;
 static bool       s_recovery_factory_reset_pending = false;
 
 static volatile bool s_waking = false;      /* read by lcd_task via zb_is_waking() */
+static bool       s_sync_started = false;   /* Home Assistant sent a tile config since the reboot */
 
 /* OTA runtime state */
 static const esp_partition_t *s_ota_partition = NULL;
@@ -104,6 +106,7 @@ static uint16_t s_ota_server_addr = 0xFFFF;
 static uint8_t s_ota_server_ep = 0xFF;
 static volatile bool s_ota_in_progress = false;       /* read by lcd_task via zb_ota_in_progress() */
 static volatile TickType_t s_ota_last_msg_tick = 0;
+static RTC_DATA_ATTR uint32_t s_wakes_since_ota_query = 0;   /* kept in deep sleep, 0 after any other reset */
 
 #define OTA_ELEMENT_HEADER_LEN    6
 #define OTA_QUERY_DELAY_MS        8000
@@ -322,6 +325,13 @@ static void zb_send_device_announce(uint8_t param)
     (void)param;
     esp_zb_zdo_device_announcement_req();
     ESP_LOGI(TAG, "Sent ZDO device announcement");
+}
+
+/* After deep sleep the stack should announce the panel itself when it rejoins.
+ * Each announce starts a full sync, so send ours only if none has started. */
+static void zb_announce_unless_syncing(uint8_t param)
+{
+    if (!s_sync_started) zb_send_device_announce(param);
 }
 
 static void zb_log_network_identity(void)
@@ -903,6 +913,7 @@ static void zb_zdo_match_desc_handler(esp_zb_zdp_status_t zdo_status,
 static void zb_query_ota_server(uint8_t param)
 {
     (void)param;
+    s_wakes_since_ota_query = 0;   /* here, so a wake too short to get this far still counts */
     esp_zb_zdo_match_desc_req_param_t req = {0};
     uint16_t cluster_list[] = { ESP_ZB_ZCL_CLUSTER_ID_OTA_UPGRADE };
 
@@ -962,6 +973,8 @@ static esp_err_t zb_action_handler(esp_zb_core_action_callback_id_t cb_id, const
                 s_ready_report_count = 0;
                 return ESP_OK;
             }
+
+            if (buf[0] == 'C') s_sync_started = true;   /* the sync sends the configs first */
 
             if (should_drop_duplicate_cfg(buf)) return ESP_OK;
 
@@ -1130,16 +1143,20 @@ void esp_zb_app_signal_handler(esp_zb_app_signal_t *signal_struct)
             }
 
             ESP_LOGI(TAG, "Reboot — joined network restored");
+            const bool woke = power_woke_from_deep_sleep();
             if (s_waking) esp_zb_scheduler_alarm(zb_wake_done, 0, ZB_WAKE_SYNC_MS);
             s_zb_joined = true;
             s_ready_acked = false;
             s_ready_report_count = 0;
+            s_sync_started = false;
             ui_set_connection_state(true, NULL);
             led_set_pattern(LED_PATTERN_IDLE_BREATHING);
             esp_zb_scheduler_alarm(zb_setup_reporting, 0, 500);
-            esp_zb_scheduler_alarm(zb_send_device_announce, 0, 1200);
+            esp_zb_scheduler_alarm(woke ? zb_announce_unless_syncing : zb_send_device_announce, 0, 1200);
             esp_zb_scheduler_alarm(zb_report_ready, 0, 2200);
-            esp_zb_scheduler_alarm(zb_query_ota_server, 0, OTA_QUERY_DELAY_MS);
+            if (!woke || ++s_wakes_since_ota_query >= ZB_OTA_QUERY_WAKES) {
+                esp_zb_scheduler_alarm(zb_query_ota_server, 0, OTA_QUERY_DELAY_MS);
+            }
             zb_log_network_identity();
         } else {
             ESP_LOGW(TAG, "Reboot — network not restored/invalid, scheduling steering in 1s");
