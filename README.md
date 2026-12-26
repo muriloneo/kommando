@@ -56,6 +56,10 @@ Contact numbers are those of the screen's 20-contact ribbon.
 | WS2812 data | - | GPIO15 |
 | Button (active low) | - | GPIO0 |
 
+**ESP32-C6 Super Mini:** it has no GPIO10 or GPIO11, so connect LCD DC to **GPIO18** and LCD RST to **GPIO14**.
+It uses its own LED (GPIO8) and BOOT button (GPIO9). It needs [its own build](#1-flash-the-firmware) and has not
+been tested on hardware yet.
+
 The pins are set in [`firmware/main/config.h`](firmware/main/config.h). How they were verified is in
 [`docs/hardware/README.md`](docs/hardware/README.md).
 
@@ -70,19 +74,32 @@ With [ESP-IDF 6.0](https://docs.espressif.com/projects/esp-idf/en/v6.0/esp32c6/g
 ```bash
 git clone https://github.com/muriloneo/kommando.git
 cd kommando/firmware
+rm -rf managed_components
 idf.py build
 idf.py flash monitor
 ```
 
+Delete `managed_components` once, before the first build of any version: the copy in git lacks the Zigbee libraries,
+and the build downloads the complete components again.
+
 **Updating without building:** download `kommando.bin` from the
-[releases page](https://github.com/muriloneo/kommando/releases). It is only the application, so the
-board needs this project's bootloader and partition table already, from one `idf.py flash`.
+[latest release](https://github.com/muriloneo/kommando/releases/latest), which is built from `main`. Releases
+marked *Pre-release* are builds of other branches. The file is only the application, so the board needs this
+project's bootloader and partition table already, from one `idf.py flash`. It is the normal version: there is no
+download for the battery and Super Mini versions.
 
 ```bash
 esptool --chip esp32c6 write-flash 0x20000 kommando.bin
 ```
 
 **Running on a battery?** Build the [battery version](#battery-mode) instead.
+
+**Using a Super Mini?** Build and flash it with:
+
+```bash
+idf.py -B build-supermini -DKOMMANDO_BOARD_SUPER_MINI=1 build
+idf.py -B build-supermini flash
+```
 
 ### 2. Add the Zigbee2MQTT converter
 
@@ -93,14 +110,14 @@ Zigbee2MQTT 1.x also needs this in `configuration.yaml`; version 2 loads the fol
 
 ```yaml
 external_converters:
-  - kommando_nano.js
+  - external_converters/kommando_nano.js
 ```
 
 ### 3. Pair the panel
 
 1. Allow joining in Zigbee2MQTT.
 2. Hold the panel's button for 5 seconds, then release it.
-3. The panel appears as `Kommando_Nano`.
+3. The panel appears with the model `Kommando_Nano`.
 
 ### 4. Import the blueprint
 
@@ -148,7 +165,7 @@ Change these in Zigbee2MQTT. The panel remembers them.
 | Setting | Meaning | Default |
 |---|---|---|
 | `backlight` | Screen brightness, 0-255 | 255 |
-| `screen_timeout` | Seconds until the screen dims, 0 = never | 30 |
+| `screen_timeout` | Seconds until the screen dims, 0 = never dim or turn off | 30 |
 | `dim_level` | Brightness while dimmed, 0-255 | 10 |
 | `sleep_timeout` | Seconds until the screen turns off, 0 = never | 300 |
 | `night_mode` | Dark colours and night brightness | Off |
@@ -196,10 +213,10 @@ charging circuit.
 | ESP32 Panel Device | Links the automation to the panel's device page |
 | Panel MQTT Topic | `zigbee2mqtt/` followed by the panel's name |
 | State debounce | Wait before a change is sent to the panel, 0-2000 ms, 300 by default |
-| Helper entities | Optional: one entity for each panel setting above, kept in sync with the panel |
+| Helper entities | Optional: a helper for each of the seven [panel settings](#panel-settings), kept in sync with the panel. Leave them empty if you have none. The panel's own Zigbee2MQTT entities, such as `number.<panel>_backlight`, work without being picked here |
 | Tile 0-5: Icon | One of the icons below |
 | Tile 0-5: Name | Up to 31 characters; long names end in dots |
-| Tile 0-5: Entity | A light, switch, fan or cover. Lights can be dimmed. Leave it empty to skip the tile |
+| Tile 0-5: Entity | A light, switch, fan or cover. Lights can be dimmed. Every tile needs one: Home Assistant does not save the automation with an empty tile entity |
 
 **Icons:** Bulb, Lamp, LED strip, Kitchen, Sofa, Bed, Door, TV, Fan, Plug, Wi-Fi, Home, Power, Bell, Up, Down, OK,
 Close and Audio.
@@ -242,7 +259,8 @@ Start `kommando_sim` from the build folder (`Debug\kommando_sim.exe` on Windows)
 make -C firmware/host_test -j4 check
 ```
 
-GitHub Actions runs the tests and builds the firmware on every push.
+GitHub Actions runs the tests and builds the normal, battery and Super Mini versions on every push to a branch.
+Only the normal version is published.
 
 **Updates over Zigbee (OTA)** are in progress: the firmware and packaging tools support them, but they are
 not ready for everyday use. See [`firmware/releases/README_OTA.md`](firmware/releases/README_OTA.md).
@@ -251,6 +269,7 @@ not ready for everyday use. See [`firmware/releases/README_OTA.md`](firmware/rel
 
 - **The panel shows as unsupported in Zigbee2MQTT:** check that the converter is in `external_converters/`, then restart.
 - **Taps do nothing in Home Assistant:** check the MQTT topic in the automation. It must match the panel's name exactly.
+- **A cover opens but does not close from its tile:** known problem. The tile goes back to off once the cover moves, so the next tap opens it again.
 - **Tiles do not match after a restart:** look at the messages on the panel's `/debug` MQTT topic.
 
 Still stuck? [Open an issue](https://github.com/muriloneo/kommando/issues).
