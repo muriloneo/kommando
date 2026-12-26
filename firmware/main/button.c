@@ -175,5 +175,6 @@ static void button_task(void *arg)
 void button_init(void)
 {
     gpio_set_direction(PIN_BUTTON, GPIO_MODE_INPUT);
+    gpio_pullup_en(PIN_BUTTON);   /* A hand-wired button has no pull-up of its own */
     xTaskCreate(button_task, "button_task", 4096, NULL, 5, NULL);
 }

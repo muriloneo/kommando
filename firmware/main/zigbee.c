@@ -80,7 +80,9 @@ static uint8_t  s_attr_deep_sleep   = 0;   /* ZCL BOOLEAN */
 static uint16_t s_attr_sleep_timeout = SLEEP_TIMEOUT_DEFAULT_SEC;
 
 /* Payload / state string buffers (ZCL character string: [len][data]) */
-static uint8_t s_cmd_buffer[64]    = {0};
+/* The SDK copies this into storage of its own, sized by the length byte at registration.
+ * So register the longest legal string, or a long write runs past that storage. */
+static uint8_t s_cmd_buffer[ESP_ZB_ZCL_MAX_STRING_SIZE] = { ESP_ZB_ZCL_MAX_STRING_SIZE - 1 };
 static uint8_t s_action_buffer[16] = {0};
 
 /* Basic cluster strings (ZCL character string: [len][data]) */
