@@ -50,7 +50,6 @@
 #include "zdo/esp_zigbee_zdo_command.h"
 #include "esp_lvgl_port.h"
 #include "zcl/zb_zcl_reporting.h"
-#include "nvs.h"
 #include "display.h"
 
 static const char *TAG = "zigbee";
@@ -95,7 +94,6 @@ static uint8_t s_basic_model[32]        = {0};
 static volatile bool s_zb_joined = false;   /* read by lcd_task via zb_is_joined() */
 static bool       s_ready_acked  = false;
 static uint16_t   s_ready_report_count = 0;
-static bool       s_recovery_factory_reset_pending = false;
 
 static volatile bool s_waking = false;      /* read by lcd_task via zb_is_waking() */
 static bool       s_sync_started = false;   /* Home Assistant sent a tile config since the reboot */
@@ -369,33 +367,6 @@ static bool zb_network_identity_valid(void)
     if (pan_id == 0x0000 || pan_id == 0xFFFF) return false;
     if (short_addr == 0xFFFF || short_addr == 0x0000) return false;
     return true;
-}
-
-static void zb_load_recovery_marker(void)
-{
-    nvs_handle_t nvs;
-    uint8_t done = 0;
-
-    if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs) == ESP_OK) {
-        if (nvs_get_u8(nvs, NVS_KEY_ZB_RECOVERY_DONE, &done) != ESP_OK) {
-            done = 0;
-        }
-        nvs_close(nvs);
-    }
-
-    s_recovery_factory_reset_pending = (done == 0);
-    ESP_LOGI(TAG, "Recovery marker: %s",
-             s_recovery_factory_reset_pending ? "pending one-time factory reset" : "already completed");
-}
-
-static void zb_mark_recovery_done(void)
-{
-    nvs_handle_t nvs;
-    if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs) == ESP_OK) {
-        nvs_set_u8(nvs, NVS_KEY_ZB_RECOVERY_DONE, 1);
-        nvs_commit(nvs);
-        nvs_close(nvs);
-    }
 }
 
 /* ============================================================
@@ -1139,17 +1110,6 @@ void esp_zb_app_signal_handler(esp_zb_app_signal_t *signal_struct)
 
     case ESP_ZB_BDB_SIGNAL_DEVICE_REBOOT:
         if (err_status == ESP_OK && joined_now && zb_network_identity_valid()) {
-            if (s_recovery_factory_reset_pending) {
-                ESP_LOGW(TAG, "Recovery: forcing one-time Zigbee factory reset for clean coordinator rejoin");
-                s_recovery_factory_reset_pending = false;
-                s_zb_joined = false;
-                s_ready_report_count = 0;
-                led_set_pattern(LED_PATTERN_PAIRING);
-                zb_mark_recovery_done();
-                esp_zb_factory_reset();
-                break;
-            }
-
             ESP_LOGI(TAG, "Reboot — joined network restored");
             const bool woke = power_woke_from_deep_sleep();
             if (s_waking) esp_zb_scheduler_alarm(zb_wake_done, 0, ZB_WAKE_SYNC_MS);
@@ -1178,12 +1138,6 @@ void esp_zb_app_signal_handler(esp_zb_app_signal_t *signal_struct)
 
     case ESP_ZB_BDB_SIGNAL_STEERING:
         if (err_status == ESP_OK) {
-            /* A fresh join is already clean: without this the first restart
-             * would factory reset the panel and drop the new pairing. */
-            if (s_recovery_factory_reset_pending) {
-                s_recovery_factory_reset_pending = false;
-                zb_mark_recovery_done();
-            }
             s_zb_joined = true;
             s_ready_acked = false;
             s_ready_report_count = 0;
@@ -1232,7 +1186,6 @@ static void zigbee_init(void)
 {
     ESP_LOGI(TAG, "Initializing...");
 
-    zb_load_recovery_marker();
     zb_sync_setting_attrs();
 
 #if CONFIG_ZB_ZED
