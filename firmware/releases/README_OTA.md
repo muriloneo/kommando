@@ -156,6 +156,9 @@ zigbee2mqtt/Kommando_Nano   {"update": {"state": "updating", "progress": 42, "re
 The device will automatically reboot when the transfer completes. It rejoins the network
 running the new firmware version.
 
+A panel with `deep_sleep` on turns its screen off as usual, but only sleeps once the transfer ends or has been
+silent for 5 minutes.
+
 ---
 
 ## OTA acceptance rules

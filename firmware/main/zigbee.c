@@ -767,13 +767,13 @@ static esp_err_t zb_ota_upgrade_status_handler(esp_zb_zcl_ota_upgrade_value_mess
             zb_ota_reset_state(false);
             return ESP_ERR_NOT_FOUND;
         }
+        s_ota_in_progress = true;   /* before the erase below, which takes seconds */
         ret = esp_ota_begin(s_ota_partition, OTA_SIZE_UNKNOWN, &s_ota_handle);
         if (ret != ESP_OK) {
             ESP_LOGE(TAG, "esp_ota_begin failed: %s", esp_err_to_name(ret));
             zb_ota_reset_state(false);
             return ret;
         }
-        s_ota_in_progress = true;
         break;
 
     case ESP_ZB_ZCL_OTA_UPGRADE_STATUS_RECEIVE:
