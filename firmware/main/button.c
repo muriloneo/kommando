@@ -79,7 +79,8 @@ static void cycle_breath_speed(void)
 
 static void toggle_solid(void)
 {
-    if (s_mode == BTN_MODE_SOLID_ON) {
+    /* The battery build turns the LED off when it joins, whatever the mode was */
+    if (s_mode == BTN_MODE_SOLID_ON && led_get_pattern() != LED_PATTERN_OFF) {
         ESP_LOGI(TAG, "Short press: Solid OFF");
         enter_solid_off_mode();
     } else {

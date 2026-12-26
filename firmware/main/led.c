@@ -259,6 +259,11 @@ void led_set_pattern(led_pattern_t pattern)
   mark_dirty();
 }
 
+led_pattern_t led_get_pattern(void)
+{
+  return s_pattern;
+}
+
 void led_set_breath_speed(int ms)
 {
   if (ms < 0) ms = 0;

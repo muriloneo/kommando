@@ -2,3 +2,8 @@
 # can wake the chip from deep sleep (see main/config.h).
 #   idf.py -B build-battery -DSDKCONFIG=build-battery/sdkconfig -DSDKCONFIG_DEFAULTS="sdkconfig;sdkconfig.battery" build
 CONFIG_ZB_ZED=y
+
+# Every wake is a full boot, and serial output slows it down: warnings and errors only.
+# To see the info lines on the bench, set both to _INFO and delete build-battery/sdkconfig.
+CONFIG_BOOTLOADER_LOG_LEVEL_WARN=y
+CONFIG_LOG_DEFAULT_LEVEL_WARN=y

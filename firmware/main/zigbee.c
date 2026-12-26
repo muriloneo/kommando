@@ -108,6 +108,12 @@ static volatile bool s_ota_in_progress = false;       /* read by lcd_task via zb
 static volatile TickType_t s_ota_last_msg_tick = 0;
 static RTC_DATA_ATTR uint32_t s_wakes_since_ota_query = 0;   /* kept in deep sleep, 0 after any other reset */
 
+#if CONFIG_ZB_ZED
+#define LED_PATTERN_JOINED        LED_PATTERN_OFF   /* Battery: no light, no redraws */
+#else
+#define LED_PATTERN_JOINED        LED_PATTERN_IDLE_BREATHING
+#endif
+
 #define OTA_ELEMENT_HEADER_LEN    6
 #define OTA_QUERY_DELAY_MS        8000
 #define OTA_STALLED_MS            (5 * 60 * 1000)   /* no block for this long: transfer lost */
@@ -1150,7 +1156,7 @@ void esp_zb_app_signal_handler(esp_zb_app_signal_t *signal_struct)
             s_ready_report_count = 0;
             s_sync_started = false;
             ui_set_connection_state(true, NULL);
-            led_set_pattern(LED_PATTERN_IDLE_BREATHING);
+            led_set_pattern(LED_PATTERN_JOINED);
             esp_zb_scheduler_alarm(zb_setup_reporting, 0, 500);
             esp_zb_scheduler_alarm(woke ? zb_announce_unless_syncing : zb_send_device_announce, 0, 1200);
             esp_zb_scheduler_alarm(zb_report_ready, 0, 2200);
@@ -1180,7 +1186,7 @@ void esp_zb_app_signal_handler(esp_zb_app_signal_t *signal_struct)
             s_ready_acked = false;
             s_ready_report_count = 0;
             ui_set_connection_state(true, NULL);
-            led_set_pattern(LED_PATTERN_IDLE_BREATHING);
+            led_set_pattern(LED_PATTERN_JOINED);
             /* Force reporting refresh to rebuild coordinator forwarding tables */
             esp_zb_scheduler_alarm(zb_refresh_reporting, 0, 500);
             esp_zb_scheduler_alarm(zb_report_basic_info, 0, 700);

@@ -83,6 +83,39 @@ jobs:
             firmware/build/flash_args
             firmware/build/flasher_args.json
 
+  # Compile check only: publishes nothing, and no other job waits for it.
+  firmware-variants:
+    if: |
+      github.event_name == 'pull_request' ||
+      (github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/'))
+    runs-on: ubuntu-latest
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: battery
+            command: idf.py -B build-battery -DSDKCONFIG=build-battery/sdkconfig "-DSDKCONFIG_DEFAULTS=sdkconfig;sdkconfig.battery" build
+          - variant: supermini
+            command: idf.py -B build-supermini -DKOMMANDO_BOARD_SUPER_MINI=1 build
+
+    name: firmware-variants (${{ matrix.variant }})
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Clean build artifacts and managed components
+        run: rm -rf firmware/build-${{ matrix.variant }}/ firmware/managed_components/
+
+      - name: Build firmware (ESP-IDF)
+        uses: espressif/esp-idf-ci-action@v1
+        with:
+          esp_idf_version: v6.0
+          target: esp32c6
+          path: firmware
+          command: ${{ matrix.command }}
+
   build-and-release-ota:
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
