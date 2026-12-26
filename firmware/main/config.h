@@ -174,7 +174,11 @@
 
 /* Zigbee OTA identity (must match OTA image metadata and Z2M index) */
 #define ZB_OTA_MANUFACTURER_CODE   0x1234
+#if CONFIG_ZB_ZED                     /* Battery build: must never take a normal image, or the reverse */
+#define ZB_OTA_IMAGE_TYPE          0x1012      /* Same value in firmware/CMakeLists.txt */
+#else
 #define ZB_OTA_IMAGE_TYPE          CONFIG_KOMMANDO_OTA_IMAGE_TYPE
+#endif
 #define ZB_OTA_HW_VERSION          CONFIG_KOMMANDO_OTA_HW_VERSION
 #define ZB_OTA_QUERY_INTERVAL_MIN  CONFIG_KOMMANDO_OTA_QUERY_INTERVAL_MIN
 #define ZB_OTA_MAX_DATA_SIZE       CONFIG_KOMMANDO_OTA_MAX_DATA_SIZE
