@@ -673,34 +673,20 @@ action:
 
       # Branch 2: panel DIM action → set HA light brightness
       # NOTE: DIM events from the Z2M tile_dim converter do NOT include action_endpoint,
-      # so we cannot use action_ep as a guard here. Dim is identified by act.startswith('dim:')
-      # or tile_action starting with 'D:', both of which require tile_index >= 0.
+      # so we cannot use action_ep as a guard here. Dim is identified only by the message's own
+      # action ('dim:<tile>:<level>'). Do not test tile_action or tile_level: Zigbee2MQTT caches
+      # them and repeats them on every later message, which would apply an old dim again.
       - conditions:
           - condition: trigger
             id: click
           - condition: template
             value_template: >
               {% set act = trigger.payload_json.action | default('') | string %}
-              {% set tile_act = trigger.payload_json.tile_action | default('') | string %}
               {% set tile_idx = trigger.payload_json.tile_index | int(-1) %}
-              {% if tile_idx < 0 %}
-                {{ false }}
-              {% elif act.startswith('dim:') %}
-                {{ true }}
-              {% elif tile_act.startswith('D:') %}
-                {% set tile_act_parts = tile_act.split(':') %}
-                {{ tile_act_parts | length >= 3 and tile_act_parts[1] | int(-1) == tile_idx }}
-              {% else %}
-                {{ false }}
-              {% endif %}
+              {{ tile_idx >= 0 and act.startswith('dim:') and act.split(':') | length >= 3 }}
         sequence:
           - variables:
-              dim_level: >
-                {% if trigger.payload_json.tile_level is defined %}
-                  {{ trigger.payload_json.tile_level | int(0) }}
-                {% else %}
-                  {{ (trigger.payload_json.tile_action.split(':')[2] | int(0)) if (trigger.payload_json.tile_action | default('') | string).startswith('D:') else 0 }}
-                {% endif %}
+              dim_level: "{{ trigger.payload_json.action.split(':')[2] | int(0) }}"
           - choose:
               - conditions:
                   - condition: template
@@ -1038,7 +1024,7 @@ action:
                       topic: "{{ panel_topic }}/set"
                       payload: '{"sleep_timeout":{{ trigger.to_state.state | int(0) }}}'
 
-      # Branch 4: startup, manual run, or panel READY → configure all tiles + sync states
+      # Branch 4: HA startup, automation reload, or Zigbee2MQTT device_announce → configure all tiles + sync states
       - conditions:
           - condition: template
             value_template: >
@@ -1188,4 +1174,7 @@ action:
               payload: '{"ui_cmd":"S:5:{{ 1 if tile_5_entity not in ["", none] and states(tile_5_entity) | lower in ["on","true","1","open","unlocked"] else 0 }}"}'
 
 mode: queued
+# A full sync publishes 18 commands and each echo queues a run while the sync is still running.
+# Room for two syncs back to back plus taps; the default of 10 could drop taps.
+max: 100
 max_exceeded: silent
