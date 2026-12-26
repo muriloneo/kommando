@@ -43,6 +43,9 @@ bool zb_is_joined(void);
 /** True after a deep-sleep wake, until the tile states have arrived. */
 bool zb_is_waking(void);
 
+/** True while an OTA transfer runs. False again if the blocks stop arriving. */
+bool zb_ota_in_progress(void);
+
 /**
  * Send a tile-tap event to the coordinator via the OnOff cluster.
  * Called through esp_zb_scheduler_alarm() from tiles.c.

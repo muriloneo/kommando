@@ -24,6 +24,7 @@
 #include "config.h"
 #include "power.h"
 #include "screen_timeout.h"
+#include "zigbee.h"
 
 #include <string.h>
 #include "freertos/FreeRTOS.h"
@@ -110,6 +111,8 @@ lv_display_t *display_init(void)
     };
     ESP_ERROR_CHECK(esp_lcd_new_panel_io_spi(
         (esp_lcd_spi_bus_handle_t)LCD_SPI_HOST, &io_cfg, &io));
+    gpio_hold_dis(PIN_LCD_CS);         /* Held high through deep sleep; SPI drives it now */
+    gpio_hold_dis(PIN_LCD_RST);        /* Same; the panel driver takes it next */
 
     /* ---- ST7789V2 panel ---- */
     esp_lcd_panel_handle_t panel = NULL;
@@ -249,8 +252,33 @@ static void lcd_exit_sleep(void)
 /* Wake-source config moved to power.c (power_enable_touch_wakeup) so the
  * C6-native LP_IO API path is shared with any future wake sources. */
 
+/* Arms the touch wake-up and leaves the wake screen in the LCD, which keeps its
+ * picture. LVGL stays locked, so nothing draws over it before we sleep. */
+static bool deep_sleep_prepare(void)
+{
+    if (!power_enable_touch_wakeup()) {
+        ESP_LOGW(TAG, "Deep sleep skipped: wake source config failed");
+        return false;
+    }
+    if (lvgl_port_lock(0)) {
+        ui_panel_hide_dimmer();
+        ui_panel_set_connection_overlay(false, DISPLAY_WAKE_TEXT);
+        lv_refr_now(NULL);
+        vTaskDelay(pdMS_TO_TICKS(20));   /* last DMA transfer */
+    }
+    return true;
+}
+
+static void deep_sleep_enter(uint32_t idle_s)
+{
+    ESP_LOGI(TAG, "Entering deep sleep (idle %us)", idle_s);
+    power_prepare_deep_sleep();
+    esp_deep_sleep_start();
+}
+
 void display_timeout_task(void *arg)
 {
+    bool           sleep_after_ota = false;
     screen_state_t state        = SCREEN_ACTIVE;
     TickType_t     last_seen    = xTaskGetTickCount();
     g_screen_active = true;
@@ -299,27 +327,15 @@ void display_timeout_task(void *arg)
             }
             if (next == SCREEN_SLEEP) {
                 backlight_set(0);
-                bool deep = g_deep_sleep_enabled && power_enable_touch_wakeup();
-                if (deep && lvgl_port_lock(0)) {
-                    /* The LCD keeps its picture: leave the wake screen in it.
-                     * Stays locked, so nothing draws over it before we sleep. */
-                    ui_panel_hide_dimmer();
-                    ui_panel_set_connection_overlay(false, DISPLAY_WAKE_TEXT);
-                    lv_refr_now(NULL);
-                    vTaskDelay(pdMS_TO_TICKS(20));   /* last DMA transfer */
-                }
+                sleep_after_ota = g_deep_sleep_enabled && zb_ota_in_progress();
+                bool deep = g_deep_sleep_enabled && !sleep_after_ota && deep_sleep_prepare();
                 lcd_enter_sleep();             /* DISPOFF + SLPIN → ~10 µA LCD power */
                 state = SCREEN_SLEEP;
                 g_screen_hw_sleeping = true;
                 ESP_LOGI(TAG, "Screen off (sleep, idle %us)", idle_s);
 
-                if (deep) {
-                    ESP_LOGI(TAG, "Entering deep sleep (idle %us)", idle_s);
-                    power_prepare_deep_sleep();
-                    esp_deep_sleep_start();
-                } else if (g_deep_sleep_enabled) {
-                    ESP_LOGW(TAG, "Deep sleep skipped: wake source config failed");
-                }
+                if (deep) deep_sleep_enter(idle_s);
+                if (sleep_after_ota) ESP_LOGI(TAG, "Deep sleep waits for the OTA transfer");
             }
             break;
 
@@ -332,6 +348,10 @@ void display_timeout_task(void *arg)
                 g_screen_active = true;
                 g_screen_hw_sleeping = false;
                 ESP_LOGI(TAG, "Screen woken from sleep");
+            } else if (sleep_after_ota && !zb_ota_in_progress()) {
+                /* The transfer was lost (a finished one restarts the chip) */
+                sleep_after_ota = false;
+                if (g_deep_sleep_enabled && deep_sleep_prepare()) deep_sleep_enter(idle_s);
             }
             break;
         }

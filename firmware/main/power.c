@@ -7,8 +7,9 @@
  *    in that range in the battery build (GPIO1); the board uses GPIO20.
  *  - Backlight (GPIO2) is active-low: must be driven HIGH and HELD across
  *    sleep, otherwise LEDC stops and the pin floats causing wake-flash.
- *  - SPI/DC/CS/RST pins are NOT LP_IO; they go HiZ in deep sleep. We
- *    leave the LCD in SLPIN+DISPOFF (~10 µA) so HiZ on SPI is acceptable.
+ *  - Pins that are not held go HiZ in deep sleep. LCD CS and RST are held
+ *    high, so the sleeping LCD (SLPIN+DISPOFF, ~10 µA) ignores noise on
+ *    clock, data and DC, which stay HiZ.
  *  - C6 has SOC_GPIO_SUPPORT_HOLD_SINGLE_IO_IN_DSLP, so per-pin
  *    gpio_hold_en() survives deep sleep without a global hold call.
  */
@@ -17,6 +18,8 @@
 #include "config.h"
 #include "led.h"
 
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "driver/gpio.h"
 #include "driver/rtc_io.h"
 #include "esp_sleep.h"
@@ -88,11 +91,15 @@ static void hold_pin_at(gpio_num_t pin, int level)
 
 void power_prepare_deep_sleep(void)
 {
-    ESP_LOGI(TAG, "Preparing deep sleep (hold backlight OFF, blank LED, pull-up touch INT)");
+    ESP_LOGI(TAG, "Preparing deep sleep (blank LED, hold LED, LCD and touch pins, pull-up touch INT)");
 
     /* 1. Blank the WS2812 so it doesn't latch on while we sleep.
-     *    led_set_pattern(OFF) lets the RMT driver send a black frame. */
+     *    led_set_pattern(OFF) lets the RMT driver send a black frame.
+     *    The line then idles low: hold it as it is. hold_pin_at() would pull
+     *    it up for a moment, which the LED can take for data. */
     led_set_pattern(LED_PATTERN_OFF);
+    vTaskDelay(pdMS_TO_TICKS(20));   /* the frame takes well under 1 ms */
+    gpio_hold_en(PIN_STATUS_LED);
 
     /* 2. Drive backlight pin HIGH (=off, circuit is active-low) and hold.
      *    Prevents the brief wake-flash when LEDC re-initialises. C6's
@@ -102,7 +109,11 @@ void power_prepare_deep_sleep(void)
     /* 3. Keep the touch chip out of reset, or it could not wake us. */
     hold_pin_at(PIN_TOUCH_RST, 1);
 
-    /* 4. Internal pull-up on touch INT so it does not float while CST816
+    /* 4. Keep the LCD deselected and out of reset, so it keeps its picture. */
+    hold_pin_at(PIN_LCD_CS, 1);
+    hold_pin_at(PIN_LCD_RST, 1);
+
+    /* 5. Internal pull-up on touch INT so it does not float while CST816
      *    is in low-power and the line is between assert pulses. The LP
      *    domain owns the pin during sleep, so set the pull-up there. */
     rtc_gpio_init(PIN_TOUCH_INT);
