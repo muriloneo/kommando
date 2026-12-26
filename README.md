@@ -216,7 +216,7 @@ charging circuit.
 | Helper entities | Optional: a helper for each of the seven [panel settings](#panel-settings), kept in sync with the panel. Leave them empty if you have none. The panel's own Zigbee2MQTT entities, such as `number.<panel>_backlight`, work without being picked here |
 | Tile 0-5: Icon | One of the icons below |
 | Tile 0-5: Name | Up to 31 characters; long names end in dots |
-| Tile 0-5: Entity | A light, switch, fan or cover. Lights can be dimmed. Every tile needs one: Home Assistant does not save the automation with an empty tile entity |
+| Tile 0-5: Entity | A light, switch, fan or cover. Lights can be dimmed. Leave it empty to skip the tile |
 
 **Icons:** Bulb, Lamp, LED strip, Kitchen, Sofa, Bed, Door, TV, Fan, Plug, Wi-Fi, Home, Power, Bell, Up, Down, OK,
 Close and Audio.
@@ -269,7 +269,6 @@ not ready for everyday use. See [`firmware/releases/README_OTA.md`](firmware/rel
 
 - **The panel shows as unsupported in Zigbee2MQTT:** check that the converter is in `external_converters/`, then restart.
 - **Taps do nothing in Home Assistant:** check the MQTT topic in the automation. It must match the panel's name exactly.
-- **A cover opens but does not close from its tile:** known problem. The tile goes back to off once the cover moves, so the next tap opens it again.
 - **Tiles do not match after a restart:** look at the messages on the panel's `/debug` MQTT topic.
 
 Still stuck? [Open an issue](https://github.com/muriloneo/kommando/issues).
