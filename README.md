@@ -183,6 +183,7 @@ esptool --chip esp32c6 erase-region 0x320000 0x4000
 While it sleeps:
 
 - The first touch only wakes it. "Waking up..." shows for about 5 seconds, until the tiles are up to date.
+- The button wakes it too, but not on the Super Mini, where the button's pin cannot wake the chip.
 - It does not receive changes from Home Assistant or Zigbee2MQTT. Wake it before you change a setting.
 - It does not pass on messages for other Zigbee devices. The normal version does.
 
