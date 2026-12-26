@@ -25,6 +25,7 @@
 #include "tiles.h"
 #include "ui/ui_panel.h"
 #include "led.h"
+#include "power.h"
 
 #include <string.h>
 #include <stdint.h>
@@ -93,16 +94,20 @@ static bool       s_ready_acked  = false;
 static uint16_t   s_ready_report_count = 0;
 static bool       s_recovery_factory_reset_pending = false;
 
+static volatile bool s_waking = false;      /* read by lcd_task via zb_is_waking() */
+
 /* OTA runtime state */
 static const esp_partition_t *s_ota_partition = NULL;
 static esp_ota_handle_t s_ota_handle = 0;
 static bool s_ota_tagid_received = false;
 static uint16_t s_ota_server_addr = 0xFFFF;
 static uint8_t s_ota_server_ep = 0xFF;
-static bool s_ota_in_progress = false;
+static volatile bool s_ota_in_progress = false;          /* both read by lcd_task via zb_ota_is_active() */
+static volatile TickType_t s_ota_last_activity = 0;
 
 #define OTA_ELEMENT_HEADER_LEN    6
 #define OTA_QUERY_DELAY_MS        8000
+#define OTA_STALL_MS              (5 * 60 * 1000)   /* no news for this long: the transfer is dead */
 
 typedef enum {
     OTA_ELEMENT_TAG_UPGRADE_IMAGE = 0x0000,
@@ -128,6 +133,11 @@ bool zb_is_joined(void)
     return s_zb_joined;
 }
 
+bool zb_is_waking(void)
+{
+    return s_waking;
+}
+
 /* Copy the settings restored from NVS into the ZCL attribute storage, so a
  * read from Z2M returns the live values and not the compile-time defaults. */
 static void zb_sync_setting_attrs(void)
@@ -143,11 +153,24 @@ static void zb_sync_setting_attrs(void)
 
 static void ui_set_connection_state(bool connected, const char *msg)
 {
+    /* The wake screen stays up until the tiles are current. Trouble replaces it. */
+    if (s_waking && connected) return;
+    s_waking = false;
+
     if (!g_lvgl_ready) return;
     if (lvgl_port_lock(0)) {
         ui_panel_set_connection_overlay(connected, msg);
         display_ui_unlock();
     }
+}
+
+/* The tiles are current, or Home Assistant did not answer in time. */
+static void zb_wake_done(uint8_t param)
+{
+    (void)param;
+    if (!s_waking) return;
+    s_waking = false;
+    ui_set_connection_state(true, NULL);
 }
 
 static void zb_report_backlight_level_sched(uint8_t level)
@@ -643,6 +666,12 @@ void zb_send_tile_state(uint8_t param)
      * which preserves tile index and is consumed by the external converter. */
 }
 
+bool zb_ota_is_active(void)
+{
+    return s_ota_in_progress &&
+           (xTaskGetTickCount() - s_ota_last_activity) < pdMS_TO_TICKS(OTA_STALL_MS);
+}
+
 static esp_err_t zb_extract_ota_payload(uint32_t total_size,
                                         const uint8_t *payload,
                                         uint16_t payload_size,
@@ -702,6 +731,8 @@ static esp_err_t zb_ota_upgrade_status_handler(esp_zb_zcl_ota_upgrade_value_mess
         return ESP_FAIL;
     }
 
+    s_ota_last_activity = xTaskGetTickCount();
+
     switch (message.upgrade_status) {
     case ESP_ZB_ZCL_OTA_UPGRADE_STATUS_START:
         ESP_LOGI(TAG, "-- OTA upgrade start");
@@ -715,13 +746,13 @@ static esp_err_t zb_ota_upgrade_status_handler(esp_zb_zcl_ota_upgrade_value_mess
             zb_ota_reset_state(false);
             return ESP_ERR_NOT_FOUND;
         }
+        s_ota_in_progress = true;   /* before the erase below, which takes seconds */
         ret = esp_ota_begin(s_ota_partition, OTA_SIZE_UNKNOWN, &s_ota_handle);
         if (ret != ESP_OK) {
             ESP_LOGE(TAG, "esp_ota_begin failed: %s", esp_err_to_name(ret));
             zb_ota_reset_state(false);
             return ret;
         }
-        s_ota_in_progress = true;
         break;
 
     case ESP_ZB_ZCL_OTA_UPGRADE_STATUS_RECEIVE:
@@ -798,6 +829,11 @@ static esp_err_t zb_ota_upgrade_status_handler(esp_zb_zcl_ota_upgrade_value_mess
 
         ESP_LOGW(TAG, "OTA complete, restarting...");
         esp_restart();
+        break;
+
+    case ESP_ZB_ZCL_OTA_UPGRADE_STATUS_ABORT:
+        ESP_LOGW(TAG, "-- OTA aborted");
+        zb_ota_reset_state(true);
         break;
 
     default:
@@ -939,6 +975,9 @@ static esp_err_t zb_action_handler(esp_zb_core_action_callback_id_t cb_id, const
                 ESP_LOGW(TAG, "LVGL not ready — processing without UI: [%s]", buf);
             }
             process_ha_command(buf);
+
+            /* Home Assistant sends the tile states last, in order */
+            if (parsed.kind == CMD_KIND_SET_STATE && parsed.tile_id == MAX_TILES - 1) zb_wake_done(0);
             return ESP_OK;
         }
 
@@ -1063,7 +1102,7 @@ void esp_zb_app_signal_handler(esp_zb_app_signal_t *signal_struct)
     switch (sig_type) {
     case ESP_ZB_ZDO_SIGNAL_SKIP_STARTUP:
         ESP_LOGI(TAG, "Skip startup → init");
-        ui_set_connection_state(false, "Starting Zigbee...");
+        if (!s_waking) ui_set_connection_state(false, "Starting Zigbee...");
         esp_zb_bdb_start_top_level_commissioning(ESP_ZB_BDB_MODE_INITIALIZATION);
         break;
 
@@ -1090,6 +1129,7 @@ void esp_zb_app_signal_handler(esp_zb_app_signal_t *signal_struct)
             }
 
             ESP_LOGI(TAG, "Reboot — joined network restored");
+            if (s_waking) esp_zb_scheduler_alarm(zb_wake_done, 0, ZB_WAKE_SYNC_MS);
             s_zb_joined = true;
             s_ready_acked = false;
             s_ready_report_count = 0;
@@ -1169,12 +1209,26 @@ static void zigbee_init(void)
     zb_load_recovery_marker();
     zb_sync_setting_attrs();
 
+#if CONFIG_ZB_ZED
+    /* Battery: an end device may disappear while it deep-sleeps, a router may not. */
+    esp_zb_cfg_t zb_cfg = {
+        .esp_zb_role          = ESP_ZB_DEVICE_TYPE_ED,
+        .install_code_policy  = false,
+        .nwk_cfg.zed_cfg = {
+            .ed_timeout = ESP_ZB_ED_AGING_TIMEOUT_16384MIN,
+            .keep_alive = 3000,
+        },
+    };
+    esp_zb_init(&zb_cfg);
+    esp_zb_set_rx_on_when_idle(true);   /* Tiles follow Home Assistant while awake */
+#else
     esp_zb_cfg_t zb_cfg = {
         .esp_zb_role          = ESP_ZB_DEVICE_TYPE_ROUTER,
         .install_code_policy  = false,
         .nwk_cfg.zczr_cfg.max_children = 10,
     };
     esp_zb_init(&zb_cfg);
+#endif
 
     /* Device identity strings (ZCL char string: [len][data]) */
     s_basic_manufacturer[0] = (uint8_t)strlen(ZB_MANUFACTURER_NAME);
@@ -1342,6 +1396,7 @@ static void zigbee_init(void)
 void zigbee_task(void *arg)
 {
     ESP_LOGI(TAG, "Task started");
+    s_waking = power_woke_from_deep_sleep();
     zigbee_init();
     esp_zb_set_tx_power(ZB_TX_POWER);
     esp_zb_start(false);

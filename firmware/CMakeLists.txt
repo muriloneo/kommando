@@ -43,12 +43,21 @@ if(Python3_Interpreter_FOUND)
 		message(FATAL_ERROR "Missing OTA image builder script: ${IMAGE_BUILDER}")
 	endif()
 
+	# The battery build has its own image type (ZB_OTA_IMAGE_TYPE in main/config.h) and file name.
+	if(CONFIG_ZB_ZED)
+		set(OTA_IMAGE_TYPE 0x1012)
+		set(OTA_FILE_NAME "${CMAKE_PROJECT_NAME}_battery_${PROJECT_VER}.ota")
+	else()
+		set(OTA_IMAGE_TYPE 0x1011)
+		set(OTA_FILE_NAME "${CMAKE_PROJECT_NAME}_${PROJECT_VER}.ota")
+	endif()
+
 	add_custom_target(zigbee_ota_image
 		COMMAND ${Python3_EXECUTABLE} "${IMAGE_BUILDER}"
-			-c ${CMAKE_SOURCE_DIR}/releases/${CMAKE_PROJECT_NAME}_${PROJECT_VER}.ota
+			-c ${CMAKE_SOURCE_DIR}/releases/${OTA_FILE_NAME}
 			-v ${OTA_FILE_VERSION_NUM}
 			-m 0x1234
-			-i 0x1011
+			-i ${OTA_IMAGE_TYPE}
 			-f ${CMAKE_BINARY_DIR}/${CMAKE_PROJECT_NAME}.bin
 			--header_string "Kommando ${PROJECT_VER}"
 			-s 0x0002

@@ -303,18 +303,20 @@ static void test_long_press_ignored_when_not_dimmable(void)
     EXPECT(s_taps == 1, "a slow press on a plain tile still toggles it");
 }
 
-static void test_wake_does_not_toggle(void)
+static void test_wake_tap_toggles(void)
 {
     reset();
     s_active = false;
     press_tile(1, 60);
-    EXPECT(s_active && s_taps == 0, "short press on a dimmed screen only wakes");
+    EXPECT(s_active && s_taps == 1, "short press on a dimmed screen wakes and toggles");
 
     s_active = false;
     press_tile(1, TILE_LONG_PRESS_MS + 100);
-    EXPECT(s_active && s_taps == 0, "slow press on a dimmed screen only wakes");
-    press_tile(1, 60);
-    EXPECT(s_taps == 1, "the tap after waking toggles");
+    EXPECT(s_active && s_taps == 2, "slow press on a dimmed screen wakes and toggles");
+
+    s_active = false;
+    press_tile(0, TILE_LONG_PRESS_MS + 100);
+    EXPECT(s_active && dimmer_open() && s_taps == 2, "long press on a dimmed screen opens the dimmer");
 
     reset();
     s_active = false;
@@ -583,7 +585,7 @@ int main(void)
         test_tap();
         test_long_press_opens_dimmer();
         test_long_press_ignored_when_not_dimmable();
-        test_wake_does_not_toggle();
+        test_wake_tap_toggles();
         test_dimmer_slider_and_idle_close();
         test_dimmer_drag();
         test_header_brightness();

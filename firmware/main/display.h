@@ -28,15 +28,18 @@
  */
 lv_display_t *display_init(void);
 
+/** Shown after a deep sleep, and drawn just before it. */
+#define DISPLAY_WAKE_TEXT "Waking up..."
+
 /**
  * True when screen is fully active (not dimmed or sleeping).
- * Checked by tile_event_cb() to suppress tile toggles on wake taps.
+ * The header and the settings swipe check it: there a touch only wakes.
  */
 extern volatile bool g_screen_active;
 
 /**
  * True when LCD is in hardware sleep state (SLPIN path).
- * Used by tile_event_cb() to distinguish wake-from-dim vs wake-from-sleep.
+ * Exposed to the UI through ui_platform_cbs_t.
  */
 extern volatile bool g_screen_hw_sleeping;
 

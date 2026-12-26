@@ -19,10 +19,12 @@
 
 #include "display.h"
 #include "backlight.h"
+#include "ui/ui_panel.h"
 #include "tiles.h"    /* s_last_touch_tick                               */
 #include "config.h"
 #include "power.h"
 #include "screen_timeout.h"
+#include "zigbee.h"
 
 #include <string.h>
 #include "freertos/FreeRTOS.h"
@@ -126,6 +128,11 @@ lv_display_t *display_init(void)
     ESP_ERROR_CHECK(esp_lcd_panel_mirror(panel, false, false));
     ESP_ERROR_CHECK(esp_lcd_panel_disp_on_off(panel, true));
 
+    /* The LCD kept the wake screen drawn before the deep sleep: show it now */
+    if (power_woke_from_deep_sleep()) {
+        backlight_set(g_night_mode ? g_night_brightness : g_backlight_level);
+    }
+
     /* Save handles for sleep/wake in display_timeout_task() */
     s_lcd_io    = io;
     s_lcd_panel = panel;
@@ -157,6 +164,7 @@ lv_display_t *display_init(void)
         .intr_type    = GPIO_INTR_DISABLE,
     };
     gpio_config(&rst_cfg);
+    gpio_hold_dis(PIN_TOUCH_RST);      /* Held high through deep sleep */
     gpio_set_level(PIN_TOUCH_RST, 0);
     vTaskDelay(pdMS_TO_TICKS(10));
     gpio_set_level(PIN_TOUCH_RST, 1);
@@ -167,7 +175,7 @@ lv_display_t *display_init(void)
         .x_max = LCD_H_RES,
         .y_max = LCD_V_RES,
         .rst_gpio_num = GPIO_NUM_NC,       /* Already reset manually above    */
-        .int_gpio_num = PIN_TOUCH_INT,     /* GPIO20: not deep-sleep wake capable */
+        .int_gpio_num = PIN_TOUCH_INT,     /* Battery build: GPIO1, can wake the chip */
         .levels          = {.reset = 0, .interrupt = 0},
         .flags           = {.swap_xy = 0, .mirror_x = 0, .mirror_y = 0},
         .interrupt_callback = NULL,
@@ -178,6 +186,7 @@ lv_display_t *display_init(void)
     /* ---- LVGL port ---- */
     const lvgl_port_cfg_t lvgl_cfg = ESP_LVGL_PORT_INIT_CONFIG();
     ESP_ERROR_CHECK(lvgl_port_init(&lvgl_cfg));
+    lvgl_port_lock(0);   /* No drawing until the caller has built the UI and unlocks */
 
     const lvgl_port_display_cfg_t disp_cfg = {
         .io_handle    = io,
@@ -265,6 +274,9 @@ void display_timeout_task(void *arg)
         uint16_t screen_to    = g_screen_timeout_sec;
         uint16_t sleep_to     = g_sleep_timeout_sec;
 
+        /* Deep sleep would lose a firmware update: stay dimmed until it is over. */
+        if (g_deep_sleep_enabled && zb_ota_is_active()) sleep_to = 0;
+
         screen_state_t next = screen_timeout_next(state, touch != last_seen,
                                                   idle_s, screen_to, sleep_to);
 
@@ -291,19 +303,26 @@ void display_timeout_task(void *arg)
             }
             if (next == SCREEN_SLEEP) {
                 backlight_set(0);
+                bool deep = g_deep_sleep_enabled && power_enable_touch_wakeup();
+                if (deep && lvgl_port_lock(0)) {
+                    /* The LCD keeps its picture: leave the wake screen in it.
+                     * Stays locked, so nothing draws over it before we sleep. */
+                    ui_panel_hide_dimmer();
+                    ui_panel_set_connection_overlay(false, DISPLAY_WAKE_TEXT);
+                    lv_refr_now(NULL);
+                    vTaskDelay(pdMS_TO_TICKS(20));   /* last DMA transfer */
+                }
                 lcd_enter_sleep();             /* DISPOFF + SLPIN → ~10 µA LCD power */
                 state = SCREEN_SLEEP;
                 g_screen_hw_sleeping = true;
                 ESP_LOGI(TAG, "Screen off (sleep, idle %us)", idle_s);
 
-                if (g_deep_sleep_enabled) {
-                    if (power_enable_touch_wakeup()) {
-                        ESP_LOGI(TAG, "Entering deep sleep (idle %us)", idle_s);
-                        power_prepare_deep_sleep();
-                        esp_deep_sleep_start();
-                    } else {
-                        ESP_LOGW(TAG, "Deep sleep skipped: wake source config failed");
-                    }
+                if (deep) {
+                    ESP_LOGI(TAG, "Entering deep sleep (idle %us)", idle_s);
+                    power_prepare_deep_sleep();
+                    esp_deep_sleep_start();
+                } else if (g_deep_sleep_enabled) {
+                    ESP_LOGW(TAG, "Deep sleep skipped: wake source config failed");
                 }
             }
             break;

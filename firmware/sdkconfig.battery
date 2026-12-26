@@ -1,0 +1,4 @@
+# Battery test build: sleepy Zigbee end device, touch INT on GPIO1 so a touch
+# can wake the chip from deep sleep (see main/config.h).
+#   idf.py -B build-battery -DSDKCONFIG=build-battery/sdkconfig -DSDKCONFIG_DEFAULTS="sdkconfig;sdkconfig.battery" build
+CONFIG_ZB_ZED=y

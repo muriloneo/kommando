@@ -51,7 +51,7 @@ Contact numbers are those of the screen's 20-contact ribbon.
 | LCD CS | 9 | GPIO3 |
 | Touch SCL | 13 | GPIO5 |
 | Touch SDA | 14 | GPIO4 |
-| Touch INT | 15 | GPIO20 |
+| Touch INT | 15 | GPIO20, or **GPIO1** for [battery mode](#battery-mode) |
 | Touch RST | 16 | GPIO19 |
 | WS2812 data | - | GPIO15 |
 | Button (active low) | - | GPIO0 |
@@ -81,6 +81,8 @@ board needs this project's bootloader and partition table already, from one `idf
 ```bash
 esptool --chip esp32c6 write-flash 0x20000 kommando.bin
 ```
+
+**Running on a battery?** Build the [battery version](#battery-mode) instead.
 
 ### 2. Add the Zigbee2MQTT converter
 
@@ -151,9 +153,41 @@ Change these in Zigbee2MQTT. The panel remembers them.
 | `sleep_timeout` | Seconds until the screen turns off, 0 = never | 300 |
 | `night_mode` | Dark colours and night brightness | Off |
 | `night_brightness` | Brightness in night mode, 0-255 | 5 |
-| `deep_sleep` | No effect on the current board: its touch pin cannot wake the chip, so only the screen turns off | Off |
+| `deep_sleep` | Sleep fully when the screen turns off, and wake on touch. Only in [battery mode](#battery-mode); otherwise only the screen turns off | Off |
 
-When the screen is only dimmed, the first tap wakes it without switching anything.
+When the screen is only dimmed, tapping a tile wakes it and switches the tile.
+
+### Battery mode
+
+A separate firmware build that sleeps deeply between uses and wakes when you touch the screen.
+
+**Wiring.** Connect Touch INT to **GPIO1** instead of GPIO20. Only GPIO0-7 can wake the ESP32-C6 from deep
+sleep. The other pins stay the same. The current Kommando board has this line on GPIO20, so it needs that wire moved.
+
+**Build and flash**, from `firmware/`:
+
+```bash
+idf.py -B build-battery -DSDKCONFIG=build-battery/sdkconfig "-DSDKCONFIG_DEFAULTS=sdkconfig;sdkconfig.battery" build
+idf.py -B build-battery flash
+```
+
+When you switch a panel between the normal and battery versions, clear its Zigbee data, then
+[pair it again](#3-pair-the-panel):
+
+```bash
+esptool --chip esp32c6 erase-region 0x320000 0x4000
+```
+
+**Turn it on.** Set `deep_sleep` to on in Zigbee2MQTT. The panel sleeps after `sleep_timeout` seconds without a touch.
+
+While it sleeps:
+
+- The first touch only wakes it. "Waking up..." shows for about 5 seconds, until the tiles are up to date.
+- It does not receive changes from Home Assistant or Zigbee2MQTT. Wake it before you change a setting.
+- It does not pass on messages for other Zigbee devices. The normal version does.
+
+Sleep and wake were tested on an ESP32-C6 dev board. Battery life has not been measured, and this project has no
+charging circuit.
 
 ### Blueprint options
 

@@ -65,7 +65,7 @@ Check the `index.json` entry:
 | Field | Value | Notes |
 |-------|-------|-------|
 | `manufacturerCode` | `4660` (`0x1234`) | Must match firmware `ZB_OTA_MANUFACTURER_CODE` |
-| `imageType` | `4113` (`0x1011`) | Must match `CONFIG_KOMMANDO_OTA_IMAGE_TYPE` in sdkconfig |
+| `imageType` | `4113` (`0x1011`), or `4114` (`0x1012`) for the battery build | Must match firmware `ZB_OTA_IMAGE_TYPE` |
 | `fileVersion` | `>` running version | Device rejects same or older versions |
 
 > The firmware's running file version is `FW_VERSION_MAJOR.MINOR.PATCH` packed as
@@ -156,6 +156,9 @@ zigbee2mqtt/Kommando_Nano   {"update": {"state": "updating", "progress": 42, "re
 The device will automatically reboot when the transfer completes. It rejoins the network
 running the new firmware version.
 
+A panel with `deep_sleep` on stays awake, with its screen dimmed, until the transfer ends or has been
+silent for 5 minutes.
+
 ---
 
 ## OTA acceptance rules
@@ -163,7 +166,8 @@ running the new firmware version.
 The device firmware rejects an update if **any** of these conditions fail:
 
 - `manufacturerCode` does not match `0x1234`
-- `imageType` does not match Kconfig `CONFIG_KOMMANDO_OTA_IMAGE_TYPE` (default `0x1011`)
+- `imageType` does not match `ZB_OTA_IMAGE_TYPE`: `0x1011` for the normal build, `0x1012` for the battery
+  build. The two never accept each other's images. The packaging script publishes only the normal one
 - `fileVersion` is not strictly greater than the running version
 
 This means sending the same version again does nothing (by design).

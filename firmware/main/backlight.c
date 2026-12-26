@@ -20,6 +20,7 @@
 #include "backlight.h"
 #include "config.h"
 
+#include "driver/gpio.h"
 #include "driver/ledc.h"
 #include "esp_log.h"
 #include "esp_err.h"
@@ -44,22 +45,23 @@ esp_err_t backlight_init(void)
         .speed_mode = BL_LEDC_SPEED_MODE,
         .channel    = BL_LEDC_CHANNEL,
         .timer_sel  = BL_LEDC_TIMER,
-        .duty       = BL_LEVEL_DEFAULT,
+        .duty       = BL_DUTY_OFF,
         .hpoint     = 0,
     };
     ESP_RETURN_ON_ERROR(ledc_channel_config(&ch_cfg), TAG, "LEDC channel config failed");
+    gpio_hold_dis(PIN_LCD_BL);   /* Held off through deep sleep; LEDC drives it now */
 
-    ESP_LOGI(TAG, "Backlight PWM ready — GPIO%d, %d Hz, level=%d",
-             PIN_LCD_BL, BL_PWM_FREQ_HZ, BL_LEVEL_DEFAULT);
+    ESP_LOGI(TAG, "Backlight PWM ready — GPIO%d, %d Hz, off",
+             PIN_LCD_BL, BL_PWM_FREQ_HZ);
     return ESP_OK;
 }
 
 void backlight_set(uint8_t level)
 {
     s_current_level = level;
-    /* Backlight circuit is active-low: duty 0 = fully on, 255 = off.
-       Invert so that level 255 = brightest for the caller. */
-    ledc_set_duty(BL_LEDC_SPEED_MODE, BL_LEDC_CHANNEL, 255 - level);
+    /* Backlight circuit is active-low: duty 0 = fully on, 256 = off (255 still
+       glows). Invert so that level 255 = brightest for the caller. */
+    ledc_set_duty(BL_LEDC_SPEED_MODE, BL_LEDC_CHANNEL, level ? 255 - level : BL_DUTY_OFF);
     ledc_update_duty(BL_LEDC_SPEED_MODE, BL_LEDC_CHANNEL);
 }
 

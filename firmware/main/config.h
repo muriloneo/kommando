@@ -75,8 +75,13 @@
 #define PIN_LCD_MOSI     GPIO_NUM_7   /* U4/FPC pad 5 — SPI data out (FSPID)   */
 #define PIN_LCD_CLK      GPIO_NUM_6   /* U4/FPC pad 4 — SPI clock    (FSPICLK) */
 #define PIN_LCD_CS       GPIO_NUM_3   /* U4/FPC pad 9 — SPI chip select        */
+#ifdef KOMMANDO_BOARD_SUPER_MINI      /* ESP32-C6FH4 has no GPIO10/11           */
+#define PIN_LCD_DC       GPIO_NUM_18
+#define PIN_LCD_RST      GPIO_NUM_14
+#else
 #define PIN_LCD_DC       GPIO_NUM_10  /* U4/FPC pad 7 — Data/command           */
 #define PIN_LCD_RST      GPIO_NUM_11  /* U4/FPC pad 8 — Panel reset            */
+#endif
 #define PIN_LCD_BL       GPIO_NUM_2   /* U4/FPC pad 2 — Backlight (PWM)        */
 
 /* ============================================================
@@ -93,15 +98,24 @@
    ============================================================ */
 #define PIN_TOUCH_SDA    GPIO_NUM_4   /* U4/FPC pad 14 — I2C data              */
 #define PIN_TOUCH_SCL    GPIO_NUM_5   /* U4/FPC pad 13 — I2C clock             */
+#if CONFIG_ZB_ZED                     /* Battery test build (sdkconfig.battery)  */
+#define PIN_TOUCH_INT    GPIO_NUM_1   /* Rewired: can wake the chip from deep sleep */
+#else
 #define PIN_TOUCH_INT    GPIO_NUM_20  /* U4/FPC pad 15 — CST816 INT            */
                                       /* NOT a wake source: C6 LP_IO wake is GPIO0-7 only */
+#endif
 #define PIN_TOUCH_RST    GPIO_NUM_19  /* U4/FPC pad 16 — Touch reset           */
 
 /* ============================================================
    HARDWARE PINS — PERIPHERALS
    ============================================================ */
+#ifdef KOMMANDO_BOARD_SUPER_MINI
+#define PIN_STATUS_LED   GPIO_NUM_8   /* Onboard WS2812                          */
+#define PIN_BUTTON       GPIO_NUM_9   /* Onboard BOOT button (active low)         */
+#else
 #define PIN_STATUS_LED   GPIO_NUM_15  /* WS2812 RGB status LED                   */
 #define PIN_BUTTON       GPIO_NUM_0   /* Physical button (active low)             */
+#endif
 
 /* ============================================================
    DISPLAY CONFIGURATION  (LCD_H_RES / LCD_V_RES live in ui_config.h)
@@ -132,6 +146,7 @@
 #define BL_LEDC_SPEED_MODE     LEDC_LOW_SPEED_MODE
 #define BL_PWM_FREQ_HZ         5000            /* PWM frequency                    */
 #define BL_PWM_RESOLUTION      LEDC_TIMER_8_BIT /* 0–255 duty cycle                */
+#define BL_DUTY_OFF            256             /* Active low: pin constantly high  */
 #define BL_LEVEL_DEFAULT       255             /* Full brightness on boot          */
 #define BL_LEVEL_DIM           10              /* Brightness when screen times out */
 #define BL_LEVEL_NIGHT         5              /* Brightness in night mode          */
@@ -145,6 +160,7 @@
 #define ZB_STEERING_RETRY_MS         2000      /* Retry delay after steering failure  */
 #define ZB_LEAVE_RETRY_MS            3000      /* Retry delay after LEAVE signal      */
 #define ZB_REPORT_DELAY_MS           10        /* Delay before sending tile report    */
+#define ZB_WAKE_SYNC_MS              5000      /* Wake screen: longest wait for tiles  */
 /* TILE_LONG_PRESS_MS and DIMMER_IDLE_TIMEOUT_MS are in ui_config.h */
 #define BUTTON_LONG_PRESS_MS         5000      /* Long press = re-pair               */
 #define BUTTON_FACTORY_RESET_MS      10000     /* Very long press = factory reset    */
@@ -158,7 +174,11 @@
 
 /* Zigbee OTA identity (must match OTA image metadata and Z2M index) */
 #define ZB_OTA_MANUFACTURER_CODE   0x1234
+#if CONFIG_ZB_ZED                     /* Battery build: must never take a normal image, or the reverse */
+#define ZB_OTA_IMAGE_TYPE          0x1012      /* Same value in firmware/CMakeLists.txt */
+#else
 #define ZB_OTA_IMAGE_TYPE          CONFIG_KOMMANDO_OTA_IMAGE_TYPE
+#endif
 #define ZB_OTA_HW_VERSION          CONFIG_KOMMANDO_OTA_HW_VERSION
 #define ZB_OTA_QUERY_INTERVAL_MIN  CONFIG_KOMMANDO_OTA_QUERY_INTERVAL_MIN
 #define ZB_OTA_MAX_DATA_SIZE       CONFIG_KOMMANDO_OTA_MAX_DATA_SIZE

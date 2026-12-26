@@ -38,3 +38,9 @@ idf_component_register(
         esp_driver_uart
         ieee802154
 )
+
+# ESP32-C6 Super Mini pins (see config.h):
+#   idf.py -B build-supermini -DKOMMANDO_BOARD_SUPER_MINI=1 build
+if(KOMMANDO_BOARD_SUPER_MINI)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE KOMMANDO_BOARD_SUPER_MINI=1)
+endif()
