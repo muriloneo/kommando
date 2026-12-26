@@ -67,8 +67,9 @@ extern int                   s_zb_evt_index;
 void tiles_init(void);
 
 /**
- * screen_wake — Reset the inactivity timestamp and restore backlight.
- * Registered as the on_screen_touch platform callback.
+ * screen_wake — Reset the inactivity timestamp and restore backlight, or have
+ * the timeout task do it when the LCD must wake first.
+ * Registered as the on_screen_touch platform callback. Hold the LVGL lock.
  */
 void screen_wake(void);
 

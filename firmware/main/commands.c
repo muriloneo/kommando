@@ -90,9 +90,28 @@ static const char *resolve_icon(const char *icon_str)
    COMMAND PROCESSING
    ============================================================ */
 
+/* The LVGL task reads and toggles the tiles too, so write them under its lock.
+ * Before LVGL is ready there is no such task, and no lock to take. */
+static bool tiles_lock(void)
+{
+    return g_lvgl_ready && lvgl_port_lock(0);
+}
+
+static void tiles_unlock(bool locked, int id, bool redraw)
+{
+    if (!locked) return;
+    if (redraw && s_tiles[id].tile != NULL) {
+        ui_panel_refresh_tile(id);
+        display_ui_unlock();
+    } else {
+        lvgl_port_unlock();
+    }
+}
+
 static esp_err_t apply_configure(const parsed_cmd_t *p)
 {
     const int id = p->tile_id;
+    bool locked = tiles_lock();
     bool was_configured = s_tiles[id].configured;
 
     s_tiles[id].configured           = true;
@@ -103,11 +122,7 @@ static esp_err_t apply_configure(const parsed_cmd_t *p)
     strncpy(s_tiles[id].name, p->name, TILE_NAME_MAX_LEN - 1);
     s_tiles[id].name[TILE_NAME_MAX_LEN - 1] = '\0';
 
-    /* Update LVGL objects only when LVGL is ready */
-    if (s_tiles[id].tile != NULL && g_lvgl_ready && lvgl_port_lock(0)) {
-        ui_panel_refresh_tile(id);
-        display_ui_unlock();
-    }
+    tiles_unlock(locked, id, true);
 
     ESP_LOGI(TAG, "Tile[%d] %s — icon='%s' name='%s'",
              id,
@@ -119,7 +134,9 @@ static esp_err_t apply_configure(const parsed_cmd_t *p)
 static esp_err_t apply_set_state(const parsed_cmd_t *p)
 {
     const int id = p->tile_id;
+    bool locked = tiles_lock();
     if (!s_tiles[id].configured) {
+        tiles_unlock(locked, id, false);
         ESP_LOGW(TAG, "CMD S: tile %d not yet configured — skipping", id);
         return ESP_OK;
     }
@@ -128,11 +145,7 @@ static esp_err_t apply_set_state(const parsed_cmd_t *p)
     s_tiles[id].state = p->state;
 
     /* HA echoes every tap back: redraw only when the state really changed */
-    if (old_state != p->state &&
-        s_tiles[id].tile != NULL && g_lvgl_ready && lvgl_port_lock(0)) {
-        ui_panel_refresh_tile(id);
-        display_ui_unlock();
-    }
+    tiles_unlock(locked, id, old_state != p->state);
 
     ESP_LOGI(TAG, "Tile[%d] '%s' %s → %s",
              id, s_tiles[id].name,
@@ -144,13 +157,10 @@ static esp_err_t apply_set_state(const parsed_cmd_t *p)
 static esp_err_t apply_dimmer(const parsed_cmd_t *p)
 {
     const int id = p->tile_id;
+    bool locked = tiles_lock();
     s_tiles[id].dimmable = p->dimmer_enabled;
     s_tiles[id].level    = p->level;
-
-    if (s_tiles[id].tile != NULL && g_lvgl_ready && lvgl_port_lock(0)) {
-        ui_panel_refresh_tile(id);
-        display_ui_unlock();
-    }
+    tiles_unlock(locked, id, true);
 
     ESP_LOGI(TAG, "Tile[%d] dimmer -> enabled=%d level=%d",
              id, s_tiles[id].dimmable ? 1 : 0, (int)s_tiles[id].level);
@@ -160,14 +170,12 @@ static esp_err_t apply_dimmer(const parsed_cmd_t *p)
 static esp_err_t apply_level(const parsed_cmd_t *p)
 {
     const int id = p->tile_id;
+    bool locked = tiles_lock();
     bool changed = s_tiles[id].level != p->level;
     s_tiles[id].level = p->level;
 
     /* Both layouts show the level on the tile */
-    if (changed && s_tiles[id].tile != NULL && g_lvgl_ready && lvgl_port_lock(0)) {
-        ui_panel_refresh_tile(id);
-        display_ui_unlock();
-    }
+    tiles_unlock(locked, id, changed);
 
     ESP_LOGI(TAG, "Tile[%d] level -> %d", id, (int)s_tiles[id].level);
     return ESP_OK;

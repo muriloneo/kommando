@@ -79,7 +79,8 @@ static void cycle_breath_speed(void)
 
 static void toggle_solid(void)
 {
-    if (s_mode == BTN_MODE_SOLID_ON) {
+    /* The battery build turns the LED off when it joins, whatever the mode was */
+    if (s_mode == BTN_MODE_SOLID_ON && led_get_pattern() != LED_PATTERN_OFF) {
         ESP_LOGI(TAG, "Short press: Solid OFF");
         enter_solid_off_mode();
     } else {
@@ -174,5 +175,6 @@ static void button_task(void *arg)
 void button_init(void)
 {
     gpio_set_direction(PIN_BUTTON, GPIO_MODE_INPUT);
+    gpio_pullup_en(PIN_BUTTON);   /* A hand-wired button has no pull-up of its own */
     xTaskCreate(button_task, "button_task", 4096, NULL, 5, NULL);
 }

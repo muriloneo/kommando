@@ -6,8 +6,9 @@ running on an ESP32-C6 and connected through Zigbee2MQTT. No Wi-Fi and no cloud.
 ![The three layouts: Daylight, Slide and Glass](assets/images/kommando-screens.png)
 
 > [!NOTE]
-> The screens above come from the simulator. The new design and the current pin map compile and
-> pass the tests, but have not been confirmed on the real board yet.
+> The screens above come from the simulator. The battery version has been tried on an ESP32-C6 dev board:
+> touch, tiles, dimming, sleep and wake work. The normal and Super Mini versions compile and pass the tests,
+> but have not been confirmed on a real board yet.
 
 [Buy the parts](#hardware) · [Install](#install) · [Use it](#using-the-panel) · [Develop](#development) · [Support the project ☕](#support-the-project-)
 
@@ -170,13 +171,13 @@ Change these in Zigbee2MQTT. The panel remembers them.
 | `sleep_timeout` | Seconds until the screen turns off, 0 = never | 300 |
 | `night_mode` | Dark colours and night brightness | Off |
 | `night_brightness` | Brightness in night mode, 0-255 | 5 |
-| `deep_sleep` | Sleep fully when the screen turns off, and wake on touch. Only in [battery mode](#battery-mode); otherwise only the screen turns off | Off |
+| `deep_sleep` | Sleep fully when the screen turns off, and wake on touch or with the button. Only in [battery mode](#battery-mode); otherwise only the screen turns off | Off |
 
 When the screen is only dimmed, tapping a tile wakes it and switches the tile.
 
 ### Battery mode
 
-A separate firmware build that sleeps deeply between uses and wakes when you touch the screen.
+A separate firmware build that sleeps deeply between uses and wakes when you touch the screen or press the button.
 
 **Wiring.** Connect Touch INT to **GPIO1** instead of GPIO20. Only GPIO0-7 can wake the ESP32-C6 from deep
 sleep. The other pins stay the same. The current Kommando board has this line on GPIO20, so it needs that wire moved.
@@ -200,11 +201,12 @@ esptool --chip esp32c6 erase-region 0x320000 0x4000
 While it sleeps:
 
 - The first touch only wakes it. "Waking up..." shows for about 5 seconds, until the tiles are up to date.
+- The button wakes it too, but not on the Super Mini, where the button's pin cannot wake the chip.
 - It does not receive changes from Home Assistant or Zigbee2MQTT. Wake it before you change a setting.
 - It does not pass on messages for other Zigbee devices. The normal version does.
 
-Sleep and wake were tested on an ESP32-C6 dev board. Battery life has not been measured, and this project has no
-charging circuit.
+Sleep, and waking by touch and with the button, were tested on an ESP32-C6 dev board. Battery life has not been
+measured, and this project has no charging circuit.
 
 ### Blueprint options
 
@@ -231,6 +233,7 @@ Close and Audio.
 | Hold for 10 seconds | Factory resets the Zigbee connection |
 
 The action happens when you release the button. The LED blinks white while the panel is pairing.
+In the battery version it turns off once the panel is connected.
 
 ## Development
 
@@ -242,6 +245,7 @@ The action happens when you release the button. The LED blinks white while the p
 | [`z2m-converter/`](z2m-converter) | Zigbee2MQTT converter |
 | [`home-assistant-blueprint/`](home-assistant-blueprint) | Home Assistant blueprint |
 | [`docs/hardware/`](docs/hardware) | Verified wiring |
+| [`docs/battery/`](docs/battery) | Study of the battery version's power use |
 
 **Simulator.** Needs CMake and a C compiler: Visual Studio Build Tools on Windows, or SDL2 on Linux and macOS.
 

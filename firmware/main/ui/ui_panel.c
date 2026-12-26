@@ -167,13 +167,10 @@ static void tile_event_cb(lv_event_t *e)
     ui_tile_t *t = (ui_tile_t *)lv_event_get_user_data(e);
     if (!t) return;
 
-    lv_event_code_t code = lv_event_get_code(e);
-    if (code != LV_EVENT_CLICKED && code != LV_EVENT_LONG_PRESSED) return;
-
     /* On a dimmed or sleeping screen a touch both wakes it and acts. */
     notify_screen_touch();
 
-    if (code == LV_EVENT_LONG_PRESSED) {
+    if (lv_event_get_code(e) == LV_EVENT_LONG_PRESSED) {
         if (finger_drifted()) return;
         if (!t->dimmable) {
             UI_LOGI(TAG, "Tile[%d] hold ignored: not dimmable", t->id);
@@ -363,10 +360,8 @@ static void header_click_cb(lv_event_t *e)
 
 static void global_touch_cb(lv_event_t *e)
 {
-    lv_event_code_t code = lv_event_get_code(e);
-    if (code == LV_EVENT_PRESSED || code == LV_EVENT_PRESSING || code == LV_EVENT_CLICKED) {
-        notify_screen_touch();
-    }
+    (void)e;
+    notify_screen_touch();
 }
 
 /* ============================================================
@@ -713,6 +708,11 @@ void ui_panel_hide_dimmer(void)
     }
 }
 
+bool ui_panel_is_connected(void)
+{
+    return s_conn_overlay && s_connected;
+}
+
 void ui_panel_set_connection_overlay(bool connected, const char *status_text)
 {
     if (!s_conn_overlay) return;
@@ -794,7 +794,8 @@ static void build_tile(int i)
     lv_obj_set_style_outline_pad(t->tile, 1, LV_PART_MAIN | LV_STATE_PRESSED);
 
     lv_obj_add_flag(t->tile, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_event_cb(t->tile, tile_event_cb, LV_EVENT_ALL, t);
+    lv_obj_add_event_cb(t->tile, tile_event_cb, LV_EVENT_CLICKED, t);
+    lv_obj_add_event_cb(t->tile, tile_event_cb, LV_EVENT_LONG_PRESSED, t);
     ui_panel_refresh_tile(i);
 }
 
@@ -921,7 +922,9 @@ void ui_panel_build(lv_display_t *disp)
     lv_obj_t *scr = lv_screen_active();
     lv_obj_remove_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
     /* Any touch resets the inactivity timer */
-    lv_obj_add_event_cb(scr, global_touch_cb, LV_EVENT_ALL, NULL);
+    lv_obj_add_event_cb(scr, global_touch_cb, LV_EVENT_PRESSED, NULL);
+    lv_obj_add_event_cb(scr, global_touch_cb, LV_EVENT_PRESSING, NULL);
+    lv_obj_add_event_cb(scr, global_touch_cb, LV_EVENT_CLICKED, NULL);
     lv_obj_add_event_cb(scr, swipe_cb, LV_EVENT_GESTURE, NULL);
 
     for (int i = 0; i < MAX_TILES; i++) {

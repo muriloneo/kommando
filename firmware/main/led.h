@@ -32,6 +32,7 @@ typedef enum {
 
 esp_err_t led_init(void);
 void led_set_pattern(led_pattern_t pattern);
+led_pattern_t led_get_pattern(void);
 
 void led_set_breath_speed(int ms);
 bool led_is_available(void);

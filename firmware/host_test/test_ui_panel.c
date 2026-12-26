@@ -237,6 +237,46 @@ static void test_connection_overlay(void)
     EXPECT(lv_anim_count_running() > 0, "loader runs again on disconnect");
 }
 
+/* zigbee.c skips hiding the overlay while ui_panel_is_connected() is true, so
+ * that must never hold while the overlay shows, also after a rebuild. */
+static void test_is_connected_matches_overlay(void)
+{
+    for (int connected = 0; connected <= 1; connected++) {
+        ui_panel_set_connection_overlay(connected, "Waking up...");
+        for (int layout = 0; layout < UI_LAYOUT_COUNT; layout++) {
+            ui_panel_set_layout((uint8_t)layout);
+            run_ms(50);
+            EXPECT(ui_panel_is_connected() == connected, "a new layout keeps the connection state");
+            EXPECT(connecting_shown() == !connected, "a new layout keeps the overlay as it was");
+        }
+        ui_panel_set_night_mode(true);
+        run_ms(50);
+        EXPECT(ui_panel_is_connected() == connected && connecting_shown() == !connected,
+               "night mode keeps both too");
+        ui_panel_set_night_mode(false);
+    }
+}
+
+/* A touch on the background, outside any tile or button */
+static void test_background_touch_wakes(void)
+{
+    reset();
+    s_active = false;
+    s_pressed = true;
+    s_point.x = LCD_H_RES / 2;
+    s_point.y = LCD_V_RES - 1;
+    run_ms(60);
+    EXPECT(s_active, "the press itself wakes the screen");
+    s_active = false;
+    run_ms(60);
+    EXPECT(s_active, "a finger that stays down keeps it awake");
+    s_active = false;
+    s_pressed = false;
+    run_ms(100);
+    EXPECT(s_active, "so does the release");
+    EXPECT(s_taps == 0, "and no tile toggles");
+}
+
 /* With nothing to draw, LVGL must have no timer due: the LVGL task then sleeps. */
 static void test_idle_when_nothing_happens(void)
 {
@@ -573,16 +613,20 @@ int main(void)
 
     s_active = true;
     ui_panel_init(&s_cbs);
+    ui_panel_set_connection_overlay(true, NULL);
+    EXPECT(!ui_panel_is_connected(), "a call before the build is not remembered");
     ui_panel_build(disp);
     run_ms(100);
 
     test_connection_overlay();
+    test_is_connected_matches_overlay();
     for (int layout = 0; layout < UI_LAYOUT_COUNT; layout++) {
         printf("-- layout %d\n", layout);
         ui_panel_set_layout((uint8_t)layout);
         test_idle_when_nothing_happens();
         test_layout();
         test_tap();
+        test_background_touch_wakes();
         test_long_press_opens_dimmer();
         test_long_press_ignored_when_not_dimmable();
         test_wake_tap_toggles();

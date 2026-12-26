@@ -182,6 +182,7 @@
 #define ZB_OTA_HW_VERSION          CONFIG_KOMMANDO_OTA_HW_VERSION
 #define ZB_OTA_QUERY_INTERVAL_MIN  CONFIG_KOMMANDO_OTA_QUERY_INTERVAL_MIN
 #define ZB_OTA_MAX_DATA_SIZE       CONFIG_KOMMANDO_OTA_MAX_DATA_SIZE
+#define ZB_OTA_QUERY_WAKES         20          /* Battery: look for an update every Nth wake */
 
 /* OTA file version encoding: app_release.app_build.stack_release.stack_build */
 #define ZB_OTA_FILE_VERSION \
@@ -253,4 +254,3 @@
 #define NVS_KEY_DEEP_SLEEP_EN  "dsleep_en"
 #define NVS_KEY_SLEEP_TIMEOUT  "sleep_to"
 #define NVS_KEY_UI_LAYOUT      "ui_layout"
-#define NVS_KEY_ZB_RECOVERY_DONE "zb_fix_done"

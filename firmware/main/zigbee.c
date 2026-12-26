@@ -34,6 +34,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
+#include "esp_attr.h"
 #include "esp_log.h"
 #include "esp_err.h"
 #include "esp_check.h"
@@ -49,7 +50,6 @@
 #include "zdo/esp_zigbee_zdo_command.h"
 #include "esp_lvgl_port.h"
 #include "zcl/zb_zcl_reporting.h"
-#include "nvs.h"
 #include "display.h"
 
 static const char *TAG = "zigbee";
@@ -79,7 +79,9 @@ static uint8_t  s_attr_deep_sleep   = 0;   /* ZCL BOOLEAN */
 static uint16_t s_attr_sleep_timeout = SLEEP_TIMEOUT_DEFAULT_SEC;
 
 /* Payload / state string buffers (ZCL character string: [len][data]) */
-static uint8_t s_cmd_buffer[64]    = {0};
+/* The SDK copies this into storage of its own, sized by the length byte at registration.
+ * So register the longest legal string, or a long write runs past that storage. */
+static uint8_t s_cmd_buffer[ESP_ZB_ZCL_MAX_STRING_SIZE] = { ESP_ZB_ZCL_MAX_STRING_SIZE - 1 };
 static uint8_t s_action_buffer[16] = {0};
 
 /* Basic cluster strings (ZCL character string: [len][data]) */
@@ -92,9 +94,9 @@ static uint8_t s_basic_model[32]        = {0};
 static volatile bool s_zb_joined = false;   /* read by lcd_task via zb_is_joined() */
 static bool       s_ready_acked  = false;
 static uint16_t   s_ready_report_count = 0;
-static bool       s_recovery_factory_reset_pending = false;
 
 static volatile bool s_waking = false;      /* read by lcd_task via zb_is_waking() */
+static bool       s_sync_started = false;   /* Home Assistant sent a tile config since the reboot */
 
 /* OTA runtime state */
 static const esp_partition_t *s_ota_partition = NULL;
@@ -102,12 +104,19 @@ static esp_ota_handle_t s_ota_handle = 0;
 static bool s_ota_tagid_received = false;
 static uint16_t s_ota_server_addr = 0xFFFF;
 static uint8_t s_ota_server_ep = 0xFF;
-static volatile bool s_ota_in_progress = false;          /* both read by lcd_task via zb_ota_is_active() */
-static volatile TickType_t s_ota_last_activity = 0;
+static volatile bool s_ota_in_progress = false;       /* read by lcd_task via zb_ota_in_progress() */
+static volatile TickType_t s_ota_last_msg_tick = 0;
+static RTC_DATA_ATTR uint32_t s_wakes_since_ota_query = 0;   /* kept in deep sleep, 0 after any other reset */
+
+#if CONFIG_ZB_ZED
+#define LED_PATTERN_JOINED        LED_PATTERN_OFF   /* Battery: no light, no redraws */
+#else
+#define LED_PATTERN_JOINED        LED_PATTERN_IDLE_BREATHING
+#endif
 
 #define OTA_ELEMENT_HEADER_LEN    6
 #define OTA_QUERY_DELAY_MS        8000
-#define OTA_STALL_MS              (5 * 60 * 1000)   /* no news for this long: the transfer is dead */
+#define OTA_STALLED_MS            (5 * 60 * 1000)   /* no block for this long: transfer lost */
 
 typedef enum {
     OTA_ELEMENT_TAG_UPGRADE_IMAGE = 0x0000,
@@ -138,6 +147,13 @@ bool zb_is_waking(void)
     return s_waking;
 }
 
+bool zb_ota_in_progress(void)
+{
+    /* Read before "now": a block landing in between must not wrap the age around */
+    TickType_t last = s_ota_last_msg_tick;
+    return s_ota_in_progress && (xTaskGetTickCount() - last) < pdMS_TO_TICKS(OTA_STALLED_MS);
+}
+
 /* Copy the settings restored from NVS into the ZCL attribute storage, so a
  * read from Z2M returns the live values and not the compile-time defaults. */
 static void zb_sync_setting_attrs(void)
@@ -158,6 +174,8 @@ static void ui_set_connection_state(bool connected, const char *msg)
     s_waking = false;
 
     if (!g_lvgl_ready) return;
+    /* Every write from Home Assistant comes through here */
+    if (connected && ui_panel_is_connected()) return;
     if (lvgl_port_lock(0)) {
         ui_panel_set_connection_overlay(connected, msg);
         display_ui_unlock();
@@ -317,6 +335,13 @@ static void zb_send_device_announce(uint8_t param)
     ESP_LOGI(TAG, "Sent ZDO device announcement");
 }
 
+/* After deep sleep the stack should announce the panel itself when it rejoins.
+ * Each announce starts a full sync, so send ours only if none has started. */
+static void zb_announce_unless_syncing(uint8_t param)
+{
+    if (!s_sync_started) zb_send_device_announce(param);
+}
+
 static void zb_log_network_identity(void)
 {
     uint8_t channel = esp_zb_get_current_channel();
@@ -344,33 +369,6 @@ static bool zb_network_identity_valid(void)
     if (pan_id == 0x0000 || pan_id == 0xFFFF) return false;
     if (short_addr == 0xFFFF || short_addr == 0x0000) return false;
     return true;
-}
-
-static void zb_load_recovery_marker(void)
-{
-    nvs_handle_t nvs;
-    uint8_t done = 0;
-
-    if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs) == ESP_OK) {
-        if (nvs_get_u8(nvs, NVS_KEY_ZB_RECOVERY_DONE, &done) != ESP_OK) {
-            done = 0;
-        }
-        nvs_close(nvs);
-    }
-
-    s_recovery_factory_reset_pending = (done == 0);
-    ESP_LOGI(TAG, "Recovery marker: %s",
-             s_recovery_factory_reset_pending ? "pending one-time factory reset" : "already completed");
-}
-
-static void zb_mark_recovery_done(void)
-{
-    nvs_handle_t nvs;
-    if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs) == ESP_OK) {
-        nvs_set_u8(nvs, NVS_KEY_ZB_RECOVERY_DONE, 1);
-        nvs_commit(nvs);
-        nvs_close(nvs);
-    }
 }
 
 /* ============================================================
@@ -545,7 +543,7 @@ void zb_report_backlight_level(uint8_t level)
     /* Update local state + persist */
     g_backlight_level = level;
     s_attr_backlight  = level;
-    backlight_set(level);
+    if (g_screen_active) backlight_set(level);
     save_setting_u8(NVS_KEY_BACKLIGHT, level);
 
     /* Update attribute value and report to coordinator */
@@ -666,12 +664,6 @@ void zb_send_tile_state(uint8_t param)
      * which preserves tile index and is consumed by the external converter. */
 }
 
-bool zb_ota_is_active(void)
-{
-    return s_ota_in_progress &&
-           (xTaskGetTickCount() - s_ota_last_activity) < pdMS_TO_TICKS(OTA_STALL_MS);
-}
-
 static esp_err_t zb_extract_ota_payload(uint32_t total_size,
                                         const uint8_t *payload,
                                         uint16_t payload_size,
@@ -731,7 +723,7 @@ static esp_err_t zb_ota_upgrade_status_handler(esp_zb_zcl_ota_upgrade_value_mess
         return ESP_FAIL;
     }
 
-    s_ota_last_activity = xTaskGetTickCount();
+    s_ota_last_msg_tick = xTaskGetTickCount();
 
     switch (message.upgrade_status) {
     case ESP_ZB_ZCL_OTA_UPGRADE_STATUS_START:
@@ -902,6 +894,7 @@ static void zb_zdo_match_desc_handler(esp_zb_zdp_status_t zdo_status,
 static void zb_query_ota_server(uint8_t param)
 {
     (void)param;
+    s_wakes_since_ota_query = 0;   /* here, so a wake too short to get this far still counts */
     esp_zb_zdo_match_desc_req_param_t req = {0};
     uint16_t cluster_list[] = { ESP_ZB_ZCL_CLUSTER_ID_OTA_UPGRADE };
 
@@ -961,6 +954,8 @@ static esp_err_t zb_action_handler(esp_zb_core_action_callback_id_t cb_id, const
                 s_ready_report_count = 0;
                 return ESP_OK;
             }
+
+            if (buf[0] == 'C') s_sync_started = true;   /* the sync sends the configs first */
 
             if (should_drop_duplicate_cfg(buf)) return ESP_OK;
 
@@ -1117,28 +1112,21 @@ void esp_zb_app_signal_handler(esp_zb_app_signal_t *signal_struct)
 
     case ESP_ZB_BDB_SIGNAL_DEVICE_REBOOT:
         if (err_status == ESP_OK && joined_now && zb_network_identity_valid()) {
-            if (s_recovery_factory_reset_pending) {
-                ESP_LOGW(TAG, "Recovery: forcing one-time Zigbee factory reset for clean coordinator rejoin");
-                s_recovery_factory_reset_pending = false;
-                s_zb_joined = false;
-                s_ready_report_count = 0;
-                led_set_pattern(LED_PATTERN_PAIRING);
-                zb_mark_recovery_done();
-                esp_zb_factory_reset();
-                break;
-            }
-
             ESP_LOGI(TAG, "Reboot — joined network restored");
+            const bool woke = power_woke_from_deep_sleep();
             if (s_waking) esp_zb_scheduler_alarm(zb_wake_done, 0, ZB_WAKE_SYNC_MS);
             s_zb_joined = true;
             s_ready_acked = false;
             s_ready_report_count = 0;
+            s_sync_started = false;
             ui_set_connection_state(true, NULL);
-            led_set_pattern(LED_PATTERN_IDLE_BREATHING);
+            led_set_pattern(LED_PATTERN_JOINED);
             esp_zb_scheduler_alarm(zb_setup_reporting, 0, 500);
-            esp_zb_scheduler_alarm(zb_send_device_announce, 0, 1200);
+            esp_zb_scheduler_alarm(woke ? zb_announce_unless_syncing : zb_send_device_announce, 0, 1200);
             esp_zb_scheduler_alarm(zb_report_ready, 0, 2200);
-            esp_zb_scheduler_alarm(zb_query_ota_server, 0, OTA_QUERY_DELAY_MS);
+            if (!woke || ++s_wakes_since_ota_query >= ZB_OTA_QUERY_WAKES) {
+                esp_zb_scheduler_alarm(zb_query_ota_server, 0, OTA_QUERY_DELAY_MS);
+            }
             zb_log_network_identity();
         } else {
             ESP_LOGW(TAG, "Reboot — network not restored/invalid, scheduling steering in 1s");
@@ -1152,17 +1140,11 @@ void esp_zb_app_signal_handler(esp_zb_app_signal_t *signal_struct)
 
     case ESP_ZB_BDB_SIGNAL_STEERING:
         if (err_status == ESP_OK) {
-            /* A fresh join is already clean: without this the first restart
-             * would factory reset the panel and drop the new pairing. */
-            if (s_recovery_factory_reset_pending) {
-                s_recovery_factory_reset_pending = false;
-                zb_mark_recovery_done();
-            }
             s_zb_joined = true;
             s_ready_acked = false;
             s_ready_report_count = 0;
             ui_set_connection_state(true, NULL);
-            led_set_pattern(LED_PATTERN_IDLE_BREATHING);
+            led_set_pattern(LED_PATTERN_JOINED);
             /* Force reporting refresh to rebuild coordinator forwarding tables */
             esp_zb_scheduler_alarm(zb_refresh_reporting, 0, 500);
             esp_zb_scheduler_alarm(zb_report_basic_info, 0, 700);
@@ -1206,7 +1188,6 @@ static void zigbee_init(void)
 {
     ESP_LOGI(TAG, "Initializing...");
 
-    zb_load_recovery_marker();
     zb_sync_setting_attrs();
 
 #if CONFIG_ZB_ZED

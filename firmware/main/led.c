@@ -221,6 +221,8 @@ esp_err_t led_init(void)
   s_last_toggle_us = esp_timer_get_time();
   s_dirty          = true;
 
+  gpio_hold_dis(s_gpio);   /* Held low through deep sleep */
+
   const led_strip_config_t strip_cfg = { .strip_gpio_num = s_gpio, .max_leds = 1 };
   const led_strip_rmt_config_t rmt_cfg = { .resolution_hz = 10 * 1000 * 1000 };
   const esp_err_t ws_err = led_strip_new_rmt_device(&strip_cfg, &rmt_cfg, &s_strip);
@@ -255,6 +257,11 @@ void led_set_pattern(led_pattern_t pattern)
   s_pattern        = pattern;
   s_last_toggle_us = esp_timer_get_time();
   mark_dirty();
+}
+
+led_pattern_t led_get_pattern(void)
+{
+  return s_pattern;
 }
 
 void led_set_breath_speed(int ms)

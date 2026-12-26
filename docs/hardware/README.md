@@ -141,3 +141,22 @@ uv run --with pymupdf python docs/hardware/tools/decoded_connectors.py   # modul
 | **3rd (current)** | `ki-kad/pcb/3rd - Updated_PCB_FIle/ProPrj_..._2026-03-29.epro` | **20-contact FPC (U4) that mates the module — this is the one this document describes** |
 
 All three differ; sha256 of each is in [`artifacts/MANIFEST.json`](artifacts/MANIFEST.json).
+
+---
+
+## 8. Notes for a battery revision
+
+These parts draw current all the time, also in deep sleep. The values come from the datasheets; nothing has been
+measured on this board.
+
+| Part | Current | Source |
+|---|---|---|
+| Status LED, SK6812MINIRGBW-WS-P6-A, light off | 0.29 mA typical, at 5 V | [datasheet](https://atta.szlcsc.com/upload/public/pdf/source/20260416/4E6379868680C6DADC4D611D4377006C.pdf) rev. A/1, page 7, "Static power consumption" |
+| Regulator, ME6211C33 | 30 µA typical, 60 µA max | [datasheet V20](https://static.chipdip.ru/lib/787/DOC012787341.pdf), page 9, "Supply Current" |
+| Charger, BQ24074, running from the battery | 4.3 µA typical, 6.5 µA max | [datasheet](https://www.ti.com/lit/ds/symlink/bq24074.pdf), section 8.5, `IBAT(PDWN)` |
+
+- **Status LED:** about 80 % of the calculated deep-sleep total of 0.37 mA for the whole board. Firmware cannot remove
+  it, because the chip inside the LED draws it with the light off. Switch the LED's supply with a transistor, or leave
+  the LED unpopulated.
+- **Regulator and charger:** small next to the LED, but the regulator is the largest known draw once the LED is gone.
+- **Touch INT:** route contact 15 to IO1, see [section 1](#1-the-mapping).

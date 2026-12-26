@@ -87,6 +87,12 @@ void ui_panel_hide_dimmer(void);
 void ui_panel_set_connection_overlay(bool connected, const char *status_text);
 
 /**
+ * True when the UI is built and shows the panel as connected, so hiding the
+ * overlay again would change nothing. Safe to call without the LVGL port lock.
+ */
+bool ui_panel_is_connected(void);
+
+/**
  * Repaint one tile from s_tiles[]: colours, icon, name, state line and level.
  * Call it after changing a tile's fields, while holding the LVGL port lock.
  */
