@@ -254,4 +254,3 @@
 #define NVS_KEY_DEEP_SLEEP_EN  "dsleep_en"
 #define NVS_KEY_SLEEP_TIMEOUT  "sleep_to"
 #define NVS_KEY_UI_LAYOUT      "ui_layout"
-#define NVS_KEY_ZB_RECOVERY_DONE "zb_fix_done"
