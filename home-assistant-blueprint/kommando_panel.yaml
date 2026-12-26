@@ -140,7 +140,7 @@ blueprint:
     tile_0_entity:
       name: "Tile 0 - Entity"
       description: Entity to toggle when tile 0 is clicked (leave empty to skip)
-      default: ""
+      default: []
       selector:
         entity:
           domain: [light, switch, fan, cover]
@@ -201,7 +201,7 @@ blueprint:
     tile_1_entity:
       name: "Tile 1 - Entity"
       description: Entity to toggle when tile 1 is clicked (leave empty to skip)
-      default: ""
+      default: []
       selector:
         entity:
           domain: [light, switch, fan, cover]
@@ -262,7 +262,7 @@ blueprint:
     tile_2_entity:
       name: "Tile 2 - Entity"
       description: Entity to toggle when tile 2 is clicked (leave empty to skip)
-      default: ""
+      default: []
       selector:
         entity:
           domain: [light, switch, fan, cover]
@@ -323,7 +323,7 @@ blueprint:
     tile_3_entity:
       name: "Tile 3 - Entity"
       description: Entity to toggle when tile 3 is clicked (leave empty to skip)
-      default: ""
+      default: []
       selector:
         entity:
           domain: [light, switch, fan, cover]
@@ -384,7 +384,7 @@ blueprint:
     tile_4_entity:
       name: "Tile 4 - Entity"
       description: Entity to toggle when tile 4 is clicked (leave empty to skip)
-      default: ""
+      default: []
       selector:
         entity:
           domain: [light, switch, fan, cover]
@@ -445,7 +445,7 @@ blueprint:
     tile_5_entity:
       name: "Tile 5 - Entity"
       description: Entity to toggle when tile 5 is clicked (leave empty to skip)
-      default: ""
+      default: []
       selector:
         entity:
           domain: [light, switch, fan, cover]
@@ -456,22 +456,29 @@ variables:
   state_debounce_ms: !input state_debounce_ms
   tile_0_icon: !input tile_0_icon
   tile_0_name: !input tile_0_name
-  tile_0_entity: !input tile_0_entity
+  tile_0_input: !input tile_0_entity
   tile_1_icon: !input tile_1_icon
   tile_1_name: !input tile_1_name
-  tile_1_entity: !input tile_1_entity
+  tile_1_input: !input tile_1_entity
   tile_2_icon: !input tile_2_icon
   tile_2_name: !input tile_2_name
-  tile_2_entity: !input tile_2_entity
+  tile_2_input: !input tile_2_entity
   tile_3_icon: !input tile_3_icon
   tile_3_name: !input tile_3_name
-  tile_3_entity: !input tile_3_entity
+  tile_3_input: !input tile_3_entity
   tile_4_icon: !input tile_4_icon
   tile_4_name: !input tile_4_name
-  tile_4_entity: !input tile_4_entity
+  tile_4_input: !input tile_4_entity
   tile_5_icon: !input tile_5_icon
   tile_5_name: !input tile_5_name
-  tile_5_entity: !input tile_5_entity
+  tile_5_input: !input tile_5_entity
+  # Tile entities, '' when unused.
+  tile_0_entity: "{{ tile_0_input if tile_0_input is string else '' }}"
+  tile_1_entity: "{{ tile_1_input if tile_1_input is string else '' }}"
+  tile_2_entity: "{{ tile_2_input if tile_2_input is string else '' }}"
+  tile_3_entity: "{{ tile_3_input if tile_3_input is string else '' }}"
+  tile_4_entity: "{{ tile_4_input if tile_4_input is string else '' }}"
+  tile_5_entity: "{{ tile_5_input if tile_5_input is string else '' }}"
   # Settings helpers, '' when unused. The panel's own Zigbee2MQTT entities count as unused: they
   # follow the panel already, and syncing them with it would send every value round in a loop.
   backlight_input: !input backlight_entity
@@ -763,7 +770,8 @@ action:
               tile_num: "{{ trigger.id.split('_')[1] }}"
               entity_id: "{{ trigger.entity_id }}"
               debounce_ms: "{{ state_debounce_ms | int(0) }}"
-              new_state: "{{ 1 if trigger.to_state.state in ['on','true','True','1'] else 0 }}"
+              # A moving cover shows where it is going: opening is on, closing is off. Same list as Branch 4.
+              new_state: "{{ 1 if trigger.to_state.state | lower in ['on','true','1','open','opening','unlocked'] else 0 }}"
               entity_domain: "{{ entity_id.split('.')[0] if entity_id not in ['', none] else '' }}"
               brightness_attr: "{{ state_attr(entity_id, 'brightness') }}"
               brightness_pct: "{{ (((brightness_attr | int(0)) * 100 / 255) | round(0)) | int if brightness_attr is not none and entity_domain == 'light' else 0 }}"
@@ -1163,37 +1171,37 @@ action:
           - service: mqtt.publish
             data:
               topic: "{{ panel_topic }}/set"
-              payload: '{"ui_cmd":"S:0:{{ 1 if tile_0_entity not in ["", none] and states(tile_0_entity) | lower in ["on","true","1","open","unlocked"] else 0 }}"}'
+              payload: '{"ui_cmd":"S:0:{{ 1 if tile_0_entity not in ["", none] and states(tile_0_entity) | lower in ["on","true","1","open","opening","unlocked"] else 0 }}"}'
           - delay:
               milliseconds: 150
           - service: mqtt.publish
             data:
               topic: "{{ panel_topic }}/set"
-              payload: '{"ui_cmd":"S:1:{{ 1 if tile_1_entity not in ["", none] and states(tile_1_entity) | lower in ["on","true","1","open","unlocked"] else 0 }}"}'
+              payload: '{"ui_cmd":"S:1:{{ 1 if tile_1_entity not in ["", none] and states(tile_1_entity) | lower in ["on","true","1","open","opening","unlocked"] else 0 }}"}'
           - delay:
               milliseconds: 150
           - service: mqtt.publish
             data:
               topic: "{{ panel_topic }}/set"
-              payload: '{"ui_cmd":"S:2:{{ 1 if tile_2_entity not in ["", none] and states(tile_2_entity) | lower in ["on","true","1","open","unlocked"] else 0 }}"}'
+              payload: '{"ui_cmd":"S:2:{{ 1 if tile_2_entity not in ["", none] and states(tile_2_entity) | lower in ["on","true","1","open","opening","unlocked"] else 0 }}"}'
           - delay:
               milliseconds: 150
           - service: mqtt.publish
             data:
               topic: "{{ panel_topic }}/set"
-              payload: '{"ui_cmd":"S:3:{{ 1 if tile_3_entity not in ["", none] and states(tile_3_entity) | lower in ["on","true","1","open","unlocked"] else 0 }}"}'
+              payload: '{"ui_cmd":"S:3:{{ 1 if tile_3_entity not in ["", none] and states(tile_3_entity) | lower in ["on","true","1","open","opening","unlocked"] else 0 }}"}'
           - delay:
               milliseconds: 150
           - service: mqtt.publish
             data:
               topic: "{{ panel_topic }}/set"
-              payload: '{"ui_cmd":"S:4:{{ 1 if tile_4_entity not in ["", none] and states(tile_4_entity) | lower in ["on","true","1","open","unlocked"] else 0 }}"}'
+              payload: '{"ui_cmd":"S:4:{{ 1 if tile_4_entity not in ["", none] and states(tile_4_entity) | lower in ["on","true","1","open","opening","unlocked"] else 0 }}"}'
           - delay:
               milliseconds: 150
           - service: mqtt.publish
             data:
               topic: "{{ panel_topic }}/set"
-              payload: '{"ui_cmd":"S:5:{{ 1 if tile_5_entity not in ["", none] and states(tile_5_entity) | lower in ["on","true","1","open","unlocked"] else 0 }}"}'
+              payload: '{"ui_cmd":"S:5:{{ 1 if tile_5_entity not in ["", none] and states(tile_5_entity) | lower in ["on","true","1","open","opening","unlocked"] else 0 }}"}'
 
 mode: queued
 # A full sync publishes 18 commands and each echo queues a run while the sync is still running.
