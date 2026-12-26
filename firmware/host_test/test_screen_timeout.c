@@ -31,6 +31,7 @@ static void test_sleeps_after_dimming(void)
     EXPECT_NEXT(SCREEN_DIMMED, false, 300, 30, 300, SCREEN_SLEEP,  "at the sleep timeout");
     EXPECT_NEXT(SCREEN_ACTIVE, false, 999, 30, 300, SCREEN_DIMMED, "never skips DIMMED");
     EXPECT_NEXT(SCREEN_DIMMED, false, 60,  60, 10,  SCREEN_SLEEP,  "sleep shorter than dim");
+    EXPECT_NEXT(SCREEN_DIMMED, false, 999, 30, 300, SCREEN_SLEEP,  "sleeps late, once an update stops holding it");
 }
 
 static void test_touch_wakes(void)

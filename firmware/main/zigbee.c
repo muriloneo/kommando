@@ -102,10 +102,12 @@ static esp_ota_handle_t s_ota_handle = 0;
 static bool s_ota_tagid_received = false;
 static uint16_t s_ota_server_addr = 0xFFFF;
 static uint8_t s_ota_server_ep = 0xFF;
-static bool s_ota_in_progress = false;
+static volatile bool s_ota_in_progress = false;          /* both read by lcd_task via zb_ota_is_active() */
+static volatile TickType_t s_ota_last_activity = 0;
 
 #define OTA_ELEMENT_HEADER_LEN    6
 #define OTA_QUERY_DELAY_MS        8000
+#define OTA_STALL_MS              (5 * 60 * 1000)   /* no news for this long: the transfer is dead */
 
 typedef enum {
     OTA_ELEMENT_TAG_UPGRADE_IMAGE = 0x0000,
@@ -664,6 +666,12 @@ void zb_send_tile_state(uint8_t param)
      * which preserves tile index and is consumed by the external converter. */
 }
 
+bool zb_ota_is_active(void)
+{
+    return s_ota_in_progress &&
+           (xTaskGetTickCount() - s_ota_last_activity) < pdMS_TO_TICKS(OTA_STALL_MS);
+}
+
 static esp_err_t zb_extract_ota_payload(uint32_t total_size,
                                         const uint8_t *payload,
                                         uint16_t payload_size,
@@ -723,6 +731,8 @@ static esp_err_t zb_ota_upgrade_status_handler(esp_zb_zcl_ota_upgrade_value_mess
         return ESP_FAIL;
     }
 
+    s_ota_last_activity = xTaskGetTickCount();
+
     switch (message.upgrade_status) {
     case ESP_ZB_ZCL_OTA_UPGRADE_STATUS_START:
         ESP_LOGI(TAG, "-- OTA upgrade start");
@@ -736,13 +746,13 @@ static esp_err_t zb_ota_upgrade_status_handler(esp_zb_zcl_ota_upgrade_value_mess
             zb_ota_reset_state(false);
             return ESP_ERR_NOT_FOUND;
         }
+        s_ota_in_progress = true;   /* before the erase below, which takes seconds */
         ret = esp_ota_begin(s_ota_partition, OTA_SIZE_UNKNOWN, &s_ota_handle);
         if (ret != ESP_OK) {
             ESP_LOGE(TAG, "esp_ota_begin failed: %s", esp_err_to_name(ret));
             zb_ota_reset_state(false);
             return ret;
         }
-        s_ota_in_progress = true;
         break;
 
     case ESP_ZB_ZCL_OTA_UPGRADE_STATUS_RECEIVE:
@@ -819,6 +829,11 @@ static esp_err_t zb_ota_upgrade_status_handler(esp_zb_zcl_ota_upgrade_value_mess
 
         ESP_LOGW(TAG, "OTA complete, restarting...");
         esp_restart();
+        break;
+
+    case ESP_ZB_ZCL_OTA_UPGRADE_STATUS_ABORT:
+        ESP_LOGW(TAG, "-- OTA aborted");
+        zb_ota_reset_state(true);
         break;
 
     default:

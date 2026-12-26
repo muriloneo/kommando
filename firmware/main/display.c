@@ -24,6 +24,7 @@
 #include "config.h"
 #include "power.h"
 #include "screen_timeout.h"
+#include "zigbee.h"
 
 #include <string.h>
 #include "freertos/FreeRTOS.h"
@@ -272,6 +273,9 @@ void display_timeout_task(void *arg)
         uint8_t  target_level = g_night_mode ? g_night_brightness : g_backlight_level;
         uint16_t screen_to    = g_screen_timeout_sec;
         uint16_t sleep_to     = g_sleep_timeout_sec;
+
+        /* Deep sleep would lose a firmware update: stay dimmed until it is over. */
+        if (g_deep_sleep_enabled && zb_ota_is_active()) sleep_to = 0;
 
         screen_state_t next = screen_timeout_next(state, touch != last_seen,
                                                   idle_s, screen_to, sleep_to);
