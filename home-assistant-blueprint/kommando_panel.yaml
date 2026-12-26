@@ -31,7 +31,7 @@ blueprint:
     backlight_entity:
       name: Backlight helper entity
       description: Optional number/input_number helper to sync panel backlight (0-255)
-      default: ""
+      default: []
       selector:
         entity:
           domain: [number, input_number]
@@ -39,7 +39,7 @@ blueprint:
     screen_timeout_entity:
       name: Screen timeout helper entity
       description: Optional number/input_number helper to sync panel screen timeout (seconds)
-      default: ""
+      default: []
       selector:
         entity:
           domain: [number, input_number]
@@ -47,7 +47,7 @@ blueprint:
     dim_level_entity:
       name: Dim level helper entity
       description: Optional number/input_number helper to sync panel dim level (0-255)
-      default: ""
+      default: []
       selector:
         entity:
           domain: [number, input_number]
@@ -55,7 +55,7 @@ blueprint:
     night_mode_entity:
       name: Night mode helper entity
       description: Optional input_boolean/switch helper to sync panel night mode
-      default: ""
+      default: []
       selector:
         entity:
           domain: [input_boolean, switch]
@@ -63,7 +63,7 @@ blueprint:
     night_brightness_entity:
       name: Night brightness helper entity
       description: Optional number/input_number helper to sync panel night brightness (0-255)
-      default: ""
+      default: []
       selector:
         entity:
           domain: [number, input_number]
@@ -71,7 +71,7 @@ blueprint:
     deep_sleep_entity:
       name: Deep sleep helper entity
       description: Optional input_boolean/switch helper to sync panel deep sleep
-      default: ""
+      default: []
       selector:
         entity:
           domain: [input_boolean, switch]
@@ -79,7 +79,7 @@ blueprint:
     sleep_timeout_entity:
       name: Sleep timeout helper entity
       description: Optional number/input_number helper to sync panel sleep timeout (seconds)
-      default: ""
+      default: []
       selector:
         entity:
           domain: [number, input_number]
@@ -472,13 +472,22 @@ variables:
   tile_5_icon: !input tile_5_icon
   tile_5_name: !input tile_5_name
   tile_5_entity: !input tile_5_entity
-  backlight_entity: !input backlight_entity
-  screen_timeout_entity: !input screen_timeout_entity
-  dim_level_entity: !input dim_level_entity
-  night_mode_entity: !input night_mode_entity
-  night_brightness_entity: !input night_brightness_entity
-  deep_sleep_entity: !input deep_sleep_entity
-  sleep_timeout_entity: !input sleep_timeout_entity
+  # Settings helpers, '' when unused. The panel's own Zigbee2MQTT entities count as unused: they
+  # follow the panel already, and syncing them with it would send every value round in a loop.
+  backlight_input: !input backlight_entity
+  screen_timeout_input: !input screen_timeout_entity
+  dim_level_input: !input dim_level_entity
+  night_mode_input: !input night_mode_entity
+  night_brightness_input: !input night_brightness_entity
+  deep_sleep_input: !input deep_sleep_entity
+  sleep_timeout_input: !input sleep_timeout_entity
+  backlight_entity: "{{ backlight_input if backlight_input is string and backlight_input != '' and device_id(backlight_input) != esp32_device else '' }}"
+  screen_timeout_entity: "{{ screen_timeout_input if screen_timeout_input is string and screen_timeout_input != '' and device_id(screen_timeout_input) != esp32_device else '' }}"
+  dim_level_entity: "{{ dim_level_input if dim_level_input is string and dim_level_input != '' and device_id(dim_level_input) != esp32_device else '' }}"
+  night_mode_entity: "{{ night_mode_input if night_mode_input is string and night_mode_input != '' and device_id(night_mode_input) != esp32_device else '' }}"
+  night_brightness_entity: "{{ night_brightness_input if night_brightness_input is string and night_brightness_input != '' and device_id(night_brightness_input) != esp32_device else '' }}"
+  deep_sleep_entity: "{{ deep_sleep_input if deep_sleep_input is string and deep_sleep_input != '' and device_id(deep_sleep_input) != esp32_device else '' }}"
+  sleep_timeout_entity: "{{ sleep_timeout_input if sleep_timeout_input is string and sleep_timeout_input != '' and device_id(sleep_timeout_input) != esp32_device else '' }}"
 
 trigger:
   - platform: homeassistant
@@ -799,6 +808,8 @@ action:
               payload: '{"ui_cmd":"L:{{ tile_num }}:{{ brightness_pct }}"}'
 
       # Branch 3b: panel state payload -> sync panel settings into HA helpers
+      # Zigbee2MQTT repeats every setting on each message, so a queued message can hold an old value.
+      # Leave a helper alone for 5 s after it changed. Only a backlight action is always new.
       - conditions:
           - condition: trigger
             id: click
@@ -824,7 +835,9 @@ action:
                       {{ backlight_entity not in ['', none]
                          and (trigger.payload_json.backlight is defined or action_str.startswith('backlight:'))
                          and incoming is not none
-                         and incoming != current }}
+                         and incoming != current
+                         and (action_str.startswith('backlight:')
+                              or (now() - states[backlight_entity].last_changed).total_seconds() > 5) }}
                 sequence:
                   - service: "{{ 'number.set_value' if backlight_entity.split('.')[0] == 'number' else 'input_number.set_value' }}"
                     target:
@@ -846,7 +859,8 @@ action:
                       {% set current = states(screen_timeout_entity) | int(-9999) %}
                       {{ screen_timeout_entity not in ['', none]
                          and trigger.payload_json.screen_timeout is defined
-                         and incoming != current }}
+                         and incoming != current
+                         and (now() - states[screen_timeout_entity].last_changed).total_seconds() > 5 }}
                 sequence:
                   - service: "{{ 'number.set_value' if screen_timeout_entity.split('.')[0] == 'number' else 'input_number.set_value' }}"
                     target:
@@ -860,7 +874,8 @@ action:
                       {% set current = states(dim_level_entity) | int(-9999) %}
                       {{ dim_level_entity not in ['', none]
                          and trigger.payload_json.dim_level is defined
-                         and incoming != current }}
+                         and incoming != current
+                         and (now() - states[dim_level_entity].last_changed).total_seconds() > 5 }}
                 sequence:
                   - service: "{{ 'number.set_value' if dim_level_entity.split('.')[0] == 'number' else 'input_number.set_value' }}"
                     target:
@@ -874,7 +889,8 @@ action:
                       {% set current = 1 if states(night_mode_entity) in ['on','true','True','1'] else 0 %}
                       {{ night_mode_entity not in ['', none]
                          and trigger.payload_json.night_mode is defined
-                         and incoming != current }}
+                         and incoming != current
+                         and (now() - states[night_mode_entity].last_changed).total_seconds() > 5 }}
                 sequence:
                   - choose:
                       - conditions:
@@ -895,7 +911,8 @@ action:
                       {% set current = states(night_brightness_entity) | int(-9999) %}
                       {{ night_brightness_entity not in ['', none]
                          and trigger.payload_json.night_brightness is defined
-                         and incoming != current }}
+                         and incoming != current
+                         and (now() - states[night_brightness_entity].last_changed).total_seconds() > 5 }}
                 sequence:
                   - service: "{{ 'number.set_value' if night_brightness_entity.split('.')[0] == 'number' else 'input_number.set_value' }}"
                     target:
@@ -909,7 +926,8 @@ action:
                       {% set current = 1 if states(deep_sleep_entity) in ['on','true','True','1'] else 0 %}
                       {{ deep_sleep_entity not in ['', none]
                          and trigger.payload_json.deep_sleep is defined
-                         and incoming != current }}
+                         and incoming != current
+                         and (now() - states[deep_sleep_entity].last_changed).total_seconds() > 5 }}
                 sequence:
                   - choose:
                       - conditions:
@@ -930,7 +948,8 @@ action:
                       {% set current = states(sleep_timeout_entity) | int(-9999) %}
                       {{ sleep_timeout_entity not in ['', none]
                          and trigger.payload_json.sleep_timeout is defined
-                         and incoming != current }}
+                         and incoming != current
+                         and (now() - states[sleep_timeout_entity].last_changed).total_seconds() > 5 }}
                 sequence:
                   - service: "{{ 'number.set_value' if sleep_timeout_entity.split('.')[0] == 'number' else 'input_number.set_value' }}"
                     target:
@@ -938,7 +957,7 @@ action:
                     data:
                       value: "{{ trigger.payload_json.sleep_timeout | int(0) }}"
 
-      # Branch 3c: HA helper state changed -> push panel setting via Z2M (with change guard)
+      # Branch 3c: HA helper state changed -> push panel setting via Z2M (only the newest value)
       - conditions:
           - condition: trigger
             id:
@@ -950,7 +969,10 @@ action:
               - helper_deep_sleep
               - helper_sleep_timeout
           - condition: template
-            value_template: "{{ trigger.from_state is defined and trigger.to_state is defined and trigger.from_state.state != trigger.to_state.state }}"
+            value_template: >
+              {{ trigger.from_state is defined and trigger.to_state is defined
+                 and trigger.from_state.state != trigger.to_state.state
+                 and trigger.to_state.state == states(trigger.entity_id) }}
         sequence:
           - choose:
               - conditions:
