@@ -335,11 +335,18 @@ static void zb_send_device_announce(uint8_t param)
     ESP_LOGI(TAG, "Sent ZDO device announcement");
 }
 
-/* After deep sleep the stack should announce the panel itself when it rejoins.
- * Each announce starts a full sync, so send ours only if none has started. */
+/* After deep sleep the stack announces the panel itself when it rejoins. Each
+ * announce starts a full sync, so ours is only for when that one got lost. */
 static void zb_announce_unless_syncing(uint8_t param)
 {
     if (!s_sync_started) zb_send_device_announce(param);
+}
+
+/* The first tile config can take over 1.2 s to arrive: after a wake, wait as long as the wake screen does */
+static void zb_schedule_announce(void)
+{
+    if (power_woke_from_deep_sleep()) esp_zb_scheduler_alarm(zb_announce_unless_syncing, 0, ZB_WAKE_SYNC_MS);
+    else                              esp_zb_scheduler_alarm(zb_send_device_announce, 0, 1200);
 }
 
 static void zb_log_network_identity(void)
@@ -1122,7 +1129,7 @@ void esp_zb_app_signal_handler(esp_zb_app_signal_t *signal_struct)
             ui_set_connection_state(true, NULL);
             led_set_pattern(LED_PATTERN_JOINED);
             esp_zb_scheduler_alarm(zb_setup_reporting, 0, 500);
-            esp_zb_scheduler_alarm(woke ? zb_announce_unless_syncing : zb_send_device_announce, 0, 1200);
+            zb_schedule_announce();
             esp_zb_scheduler_alarm(zb_report_ready, 0, 2200);
             if (!woke || ++s_wakes_since_ota_query >= ZB_OTA_QUERY_WAKES) {
                 esp_zb_scheduler_alarm(zb_query_ota_server, 0, OTA_QUERY_DELAY_MS);
@@ -1148,7 +1155,7 @@ void esp_zb_app_signal_handler(esp_zb_app_signal_t *signal_struct)
             /* Force reporting refresh to rebuild coordinator forwarding tables */
             esp_zb_scheduler_alarm(zb_refresh_reporting, 0, 500);
             esp_zb_scheduler_alarm(zb_report_basic_info, 0, 700);
-            esp_zb_scheduler_alarm(zb_send_device_announce, 0, 1200);
+            zb_schedule_announce();   /* a wake ends up here when its first rejoin fails */
             esp_zb_scheduler_alarm(zb_report_ready, 0, 2200);
             esp_zb_scheduler_alarm(zb_query_ota_server, 0, OTA_QUERY_DELAY_MS);
             esp_zb_ieee_addr_t addr;
@@ -1169,6 +1176,7 @@ void esp_zb_app_signal_handler(esp_zb_app_signal_t *signal_struct)
 
     case ESP_ZB_ZDO_SIGNAL_LEAVE:
         s_zb_joined = false;
+        s_sync_started = false;
         ui_set_connection_state(false, "Disconnected\nRejoining...");
         led_set_pattern(LED_PATTERN_PAIRING);
         ESP_LOGI(TAG, "Left network — rejoining in 3s");
